@@ -6,8 +6,8 @@ from datetime import date
 from app.models.enums import StatusAlocacao, StatusMatricula, StatusSessao
 from app.models.escala import Alocacao, Sessao
 
-AREA_MOTRICIDADE = 2   # leaf, fase 9_10 (seed)
-AREA_AUDIOLOGIA_I = 1  # pré-requisito, fase 7 (seed)
+AREA_MOTRICIDADE = 2
+AREA_AUDIOLOGIA_I = 1
 
 
 def _novo_aluno(client, matricula="20269999", semestre=9, prioridade=False, matriculas=None):
@@ -22,14 +22,12 @@ def test_criar_aluno_email_default_e_matricula_unica(client):
     r = _novo_aluno(client, matricula="20269001")
     assert r.status_code == 201, r.text
     assert r.json()["aluno"]["email"] == "20269001@aluno.ufcspa.edu.br"
-    # matrícula duplicada no ciclo → 409
     r2 = _novo_aluno(client, matricula="20269001")
     assert r2.status_code == 409
 
 
 def test_matricula_fora_da_fase_bloqueia(client):
     a = _novo_aluno(client, matricula="20269002", semestre=9).json()["aluno"]["id"]
-    # tentar matricular em_andamento na Audiologia I (fase 7) → 400
     r = client.put(f"/alunos/{a}/matriculas", json={
         "itens": [{"area_id": AREA_AUDIOLOGIA_I, "status": "em_andamento"}]
     })
@@ -41,20 +39,18 @@ def test_pre_requisito_aviso_nao_bloqueia(client):
     r = client.put(f"/alunos/{a}/matriculas", json={
         "itens": [{"area_id": AREA_MOTRICIDADE, "status": "em_andamento"}]
     })
-    assert r.status_code == 200, r.text  # NÃO bloqueia
+    assert r.status_code == 200, r.text
     body = r.json()
-    assert any("Audiologia I" in a for a in body["avisos"])  # só avisa
+    assert any("Audiologia I" in a for a in body["avisos"])
     assert body["pre_requisito_ok"] is False
 
 
 def test_carry_forward_preserva_concluida(client):
     a = _novo_aluno(client, matricula="20269004", semestre=9).json()["aluno"]["id"]
-    # carry-forward: Audiologia I concluída (fase 7) + Motricidade em andamento
     client.put(f"/alunos/{a}/matriculas", json={"itens": [
         {"area_id": AREA_AUDIOLOGIA_I, "status": "concluida"},
         {"area_id": AREA_MOTRICIDADE, "status": "em_andamento"},
     ]})
-    # re-sincroniza só com Motricidade → a concluída sobrevive (não é desmarcável)
     r = client.put(f"/alunos/{a}/matriculas", json={
         "itens": [{"area_id": AREA_MOTRICIDADE, "status": "em_andamento"}]
     })
@@ -72,7 +68,6 @@ def test_restricao_sem_local_liberado_bloqueia(client):
     locais_moto = [l["id"] for l in client.get("/locais").json()
                    if l["area_id"] == AREA_MOTRICIDADE and l["ativo"]]
     assert locais_moto, "seed deve ter local de Motricidade"
-    # bloquear TODOS os locais da área matriculada → 400
     r = client.put(f"/alunos/{a}/restricoes", json={"locais_bloqueados": locais_moto})
     assert r.status_code == 400
 
@@ -83,7 +78,7 @@ def test_estado_aguardando_sem_alocacao(client):
     ]).json()["aluno"]["id"]
     detalhe = client.get(f"/alunos/{a}").json()
     moto = next(m for m in detalhe["matriculas"] if m["area_id"] == AREA_MOTRICIDADE)
-    assert moto["estado"] == "aguardando"  # em_andamento sem alocação ativa
+    assert moto["estado"] == "aguardando"
     assert detalhe["resumo"]["aguardando"] >= 1
 
 
@@ -91,7 +86,6 @@ def test_interromper_area_cancela_futuro_preserva_passado(client, db_session):
     a = _novo_aluno(client, matricula="20269007", semestre=9, matriculas=[
         {"area_id": AREA_MOTRICIDADE, "status": "em_andamento"},
     ]).json()["aluno"]["id"]
-    # pega a matrícula e um local da área; insere alocação + sessões (passada e futura)
     detalhe = client.get(f"/alunos/{a}").json()
     local_id = next(l["id"] for l in client.get("/locais").json()
                     if l["area_id"] == AREA_MOTRICIDADE and l["ativo"])
@@ -115,9 +109,9 @@ def test_interromper_area_cancela_futuro_preserva_passado(client, db_session):
     db_session.refresh(aloc)
     db_session.refresh(s_pass)
     db_session.refresh(s_fut)
-    assert aloc.status == StatusAlocacao.cancelada       # vaga liberada
-    assert s_fut.status == StatusSessao.cancelada        # futura cancelada
-    assert s_pass.status == StatusSessao.prevista        # passada preservada
+    assert aloc.status == StatusAlocacao.cancelada
+    assert s_fut.status == StatusSessao.cancelada
+    assert s_pass.status == StatusSessao.prevista
 
 
 def test_interromper_sem_matricula_em_andamento_404(client):

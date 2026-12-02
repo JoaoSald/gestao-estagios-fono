@@ -1,5 +1,4 @@
-"""Smoke test da FASE 2: a API sobe, a home renderiza e o /health responde
-(inclusive tocando no banco). Usa o TestClient do FastAPI (httpx)."""
+"""Smoke test da FASE 2: a API sobe, a home renderiza e o /health responde (inclusive tocando no banco)."""
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -12,7 +11,7 @@ def test_health_ok():
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
-    assert body["db"] == "ok"   # exige o Postgres de pé (DATABASE_URL do .env)
+    assert body["db"] == "ok"
 
 
 def test_index_renderiza():

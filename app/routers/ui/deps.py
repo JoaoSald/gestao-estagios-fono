@@ -1,14 +1,4 @@
-"""Dependências e helpers das rotas UI: gate de ESTADO DO CICLO + shell das páginas.
-
-O gate de acesso (quem é / pode escrever) mora em `app/routers/acesso.py`, porque a API
-JSON usa o mesmo. Aqui fica a terceira pergunta, que só existe na tela:
-
-  3. o ciclo permite? → `exigir_operacao` (sem ciclo em andamento → tela certa do estado)
-
-Regra que vale para toda a superfície de leitura: **aluno e docente só existem quando o
-ciclo está `em_andamento`** — ciclo em `rascunho` é escala em edição e não pode aparecer
-fora da comissão; e leitor nunca é mandado para o wizard, que é tela de operação.
-"""
+"""Dependências e helpers das rotas UI: gate de ESTADO DO CICLO + shell das páginas."""
 from __future__ import annotations
 
 from fastapi import Depends, Request
@@ -35,13 +25,8 @@ class Redirecionar(Exception):
         self.destino = destino
 
 
-# ============================ Gate por estado do ciclo ============================
 def destino_por_estado(db: Session, sessao: Sessao | None = None) -> str:
-    """Tela inicial de quem entrou, conforme perfil + estado do ciclo.
-
-    Leitura (aluno/docente) nunca é mandada para o bootstrap: o wizard é da comissão, e
-    ciclo fora de `em_andamento` significa "escala ainda não publicada" (→ /ui/aguarde).
-    """
+    """Tela inicial de quem entrou, conforme perfil + estado do ciclo."""
     ciclo = get_ciclo_ativo(db)
     if sessao is not None and not sessao.pode_editar:
         em_operacao = ciclo is not None and ciclo.status == StatusCiclo.em_andamento
@@ -54,21 +39,15 @@ def destino_por_estado(db: Session, sessao: Sessao | None = None) -> str:
 
 
 def exigir_operacao(request: Request, db: Session = Depends(get_db)) -> None:
-    """Páginas de operação exigem ciclo `em_andamento`; senão manda para a tela do estado
-    (coordenação → welcome/bootstrap; leitura → aguarde)."""
+    """Páginas de operação exigem ciclo `em_andamento`"""
     sessao = exigir_sessao(request)
     ciclo = get_ciclo_ativo(db)
     if ciclo is None or ciclo.status != StatusCiclo.em_andamento:
         raise Redirecionar(destino_por_estado(db, sessao))
 
 
-# ============================ Shell ============================
 def contexto_shell(db: Session, ativo: str) -> dict:
-    """Contexto comum do shell (sidebar/topbar): ciclo ativo, ano e tamanho da fila.
-
-    `usuario`/`pode_editar` NÃO vêm daqui: entram em todo render pelo processador de
-    contexto do Jinja (`core/templates.py`), para valerem também nas parciais HTMX.
-    """
+    """Contexto comum do shell (sidebar/topbar): ciclo ativo, ano e tamanho da fila."""
     ciclo: Ciclo | None = get_ciclo_ativo(db)
     fila_count = 0
     if ciclo is not None:

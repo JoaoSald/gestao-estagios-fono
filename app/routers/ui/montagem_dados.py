@@ -17,11 +17,13 @@ from app.services.motor import montagem
 
 def montar_montagem(db: Session, ciclo: Ciclo) -> dict:
     """Materializa o molde vazio e monta o board (área → slot → caixas) + banco de prioridade."""
-    montagem.materializar(db, ciclo)  # persiste o molde vazio (preserva pins)
+    montagem.materializar(db, ciclo)
     nomes = {a.id: a.nome for a in db.scalars(select(Aluno).where(Aluno.ciclo_id == ciclo.id)).all()}
     areas_map = {a.id: a for a in db.scalars(select(Area)).all()}
     areas_nome = {i: a.nome for i, a in areas_map.items()}
     locais = {l.id: l for l in db.scalars(select(Local).where(Local.ciclo_id == ciclo.id)).all()}
+    from app.routers.ui.estagios_dados import _quando_intensivo
+    intensivo = _quando_intensivo(locais)
 
     grupos = db.scalars(select(Grupo).where(Grupo.ciclo_id == ciclo.id)
                         .order_by(Grupo.area_id, Grupo.local_id, Grupo.onda)).all()
@@ -48,12 +50,12 @@ def montar_montagem(db: Session, ciclo: Ciclo) -> dict:
                 "enc": loc.numero_encontros if loc else "?",
                 "horas": (round(horas_sessao(loc), 2) if loc else "?"),
                 "dia": rotulo(loc.dia_semana) if loc else "", "turno": rotulo(loc.turno) if loc else "",
+                "quando": intensivo.get(lid),
                 "hora_inicio": loc.hora_inicio.strftime("%H:%M") if loc else "",
                 "hora_fim": loc.hora_fim.strftime("%H:%M") if loc else "",
                 "caixas": sorted(caixas, key=lambda c: c["onda"]),
             })
         _a = areas_map.get(aid)
-        # fase da área (leaf ou herdada da mãe) para agrupar a montagem por semestre (item 16)
         _mae = areas_map.get(_a.area_mae_id) if (_a and _a.area_mae_id) else None
         _fase = (_mae.fase.value if _mae else (_a.fase.value if _a else "9_10"))
         areas.append({"nome": label_area(_a, areas_map) if _a else "?",
@@ -67,11 +69,11 @@ def montar_revisao(db: Session, ciclo: Ciclo, relatorio=None) -> dict:
     """Avisos de completude (não impedem) + resumo. `relatorio` preenchido após Gerar."""
     avisos: list[str] = []
     locais = db.scalars(select(Local).where(Local.ciclo_id == ciclo.id, Local.ativo.is_(True))).all()
-    areas_leaf = db.scalars(select(Area).where(Area.composta.is_(False))).all()
+    areas_leaf = db.scalars(select(Area).where(
+        Area.composta.is_(False), Area.ativa.is_(True))).all()
     areas_com_local = {l.area_id for l in locais}
 
     for ar in areas_leaf:
-        # só alerta áreas com demanda (matrículas em_andamento) e sem local ativo
         dem = db.scalar(select(func.count()).select_from(Matricula)
                         .join(Aluno, Matricula.aluno_id == Aluno.id)
                         .where(Aluno.ciclo_id == ciclo.id, Matricula.area_id == ar.id,
@@ -79,10 +81,6 @@ def montar_revisao(db: Session, ciclo: Ciclo, relatorio=None) -> dict:
         if dem and ar.id not in areas_com_local:
             avisos.append(f"Área <b>{ar.nome}</b> tem {dem} matrícula(s) e nenhum local ativo.")
 
-    # Falta de vaga é comparada com as vagas do CICLO INTEIRO (grupos que fecham ×
-    # alunos por grupo), não com uma leva. Comparar com a capacidade de uma onda
-    # alertava toda área — é esperado que a turma não caiba de uma vez, ela se
-    # distribui pelas ondas do ano. O que importa é: sobra alguém sem cursar no ciclo?
     val = analise_grade.validar_locais(db, ciclo)
     demanda_linhas = analise_grade.capacidade_vs_demanda(db, ciclo, val["slots"])
     for r in demanda_linhas:
@@ -108,17 +106,10 @@ def montar_revisao(db: Session, ciclo: Ciclo, relatorio=None) -> dict:
     }
     ctx = {"avisos": avisos, "resumo": resumo, "relatorio": relatorio, "revisao_pronta": True}
     if relatorio is None:
-        # ANTES de gerar: o mesmo validador do passo "Áreas e Locais" como portão final —
-        # afastamento cadastrado tarde ainda é pego aqui, e o ajuste do nº de encontros
-        # continua a um clique (sem voltar passos). Reusa a validação já feita acima.
         ctx.update(analise_grade.analise_oferta(db, ciclo, validacao=val))
         ctx["demanda"] = demanda_linhas
-        # O número que a geração vai entregar, uma rodada do motor (~0,3s). Fica no render
-        # porque é o dado que faltava: os avisos acima contam VAGA, e vaga sobrando não
-        # significa que todos concluem — o print da comissão tinha "2 matrículas sem vaga"
-        # antes de gerar e 18 na fila depois. O "o que abrir" segue sob demanda (é caro).
         ctx["previsao"] = analise_grade.prever_geracao(db, ciclo)
-    else:  # relatório = MESMA view de Grupos (espelha bootstrap.js passo 10)
+    else:
         from app.routers.ui.estagios_dados import dados_grupos
         ctx["grupos"] = dados_grupos(db, ciclo, "todas")
         ctx["fechamento"] = _resumo_fechamento(db, ciclo, relatorio, alunos)
@@ -126,12 +117,7 @@ def montar_revisao(db: Session, ciclo: Ciclo, relatorio=None) -> dict:
 
 
 def _locais_perdidos(db: Session, relatorio) -> list[dict]:
-    """Locais que não geraram grupo, AGRUPADOS POR ÁREA e com a cor do catálogo.
-
-    O motor entrega `LocalSemGrupo` (fato apurado); rótulo de sub-área ("Mãe - Sub") e cor
-    são resolvidos aqui, onde o catálogo está à mão — assim a lista usa a mesma pílula de
-    área das demais telas em vez de um parágrafo de prosa cinza.
-    """
+    """Locais que não geraram grupo, AGRUPADOS POR ÁREA e com a cor do catálogo."""
     areas_map = {a.id: a for a in db.scalars(select(Area)).all()}
     from app.services import area as area_service
     por_area: dict[int, dict] = {}
@@ -149,18 +135,10 @@ def _locais_perdidos(db: Session, relatorio) -> list[dict]:
 
 
 def _resumo_fechamento(db: Session, ciclo: Ciclo, relatorio, alunos) -> dict:
-    """Dados do aviso 'nem tudo fecha' mostrado ANTES de confirmar (só informa, não trava).
-
-    Junta o que o motor já apurou: locais que não geram grupo (capacidade perdida),
-    matrículas que sobraram na fila (com nome de aluno/área e motivo) e turmas com
-    conclusão prevista após o fim do ciclo (`em_risco`).
-    """
+    """Dados do aviso 'nem tudo fecha' mostrado ANTES de confirmar (só informa, não trava)."""
     from app.services import area as area_service
     nomes = {al.id: al.nome for al in alunos}
     areas_map = {a.id: a for a in db.scalars(select(Area)).all()}
-    # Nome COMPLETO ("Mãe - Sub"), o mesmo da tabela de vagas × matrículas e do diagnóstico:
-    # a fila dizia "Ambulatório ORL — TAN" e a tabela "Audiologia II - Ambulatório ORL — TAN",
-    # e as duas listas pareciam falar de áreas diferentes.
     areas_nome = {i: area_service.nome_completo(a, areas_map) for i, a in areas_map.items()}
     fila = [
         {"aluno": nomes.get(g.aluno_id, "?"),
@@ -169,20 +147,16 @@ def _resumo_fechamento(db: Session, ciclo: Ciclo, relatorio, alunos) -> dict:
         for g in relatorio.aguardando
     ]
     fila.sort(key=lambda f: (f["area"], f["aluno"]))
-    # agrupa a fila por área (a leitura das professoras é por área, não por aluno)
     por_area: dict[str, int] = {}
     for f in fila:
         por_area[f["area"]] = por_area.get(f["area"], 0) + 1
     fila_por_area = sorted(por_area.items(), key=lambda x: -x[1])
-    # ... e por CAUSA: "sem vaga" como rótulo único era falso. O motor separa conflito de
-    # horário (há vaga, o dia não serve), capacidade (grupos cheios) e área sem grupo —
-    # remédios diferentes, então a tela precisa somar cada um.
     por_tipo: dict[str, int] = {}
     for f in fila:
         por_tipo[f["tipo"]] = por_tipo.get(f["tipo"], 0) + 1
     perdidos = _locais_perdidos(db, relatorio)
     return {
-        "perdidos": perdidos,                       # locais sem grupo, por área (com cor)
+        "perdidos": perdidos,
         "n_perdidos": sum(len(g["itens"]) for g in perdidos),
         "fila": fila,
         "fila_por_area": fila_por_area,

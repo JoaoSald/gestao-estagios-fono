@@ -1,0 +1,60 @@
+# Ambiente LOCAL para validar a imagem antes do chamado à SETIC (não é o de produção).
+#
+#   docker compose -f docker/compose.local.yml up --build
+#   docker compose -f docker/compose.local.yml run --rm app python scripts/seed.py /seed/seed_v2.sql
+#   docker compose -f docker/compose.local.yml run --rm app python scripts/criar_usuario.py "Nome" email@ufcspa.edu.br coordenacao
+#   → http://localhost:8090
+#
+# Testes (sem Python/Postgres na máquina — serve para Windows):
+#   docker compose -f docker/compose.local.yml --profile testes run --rm testes
+name: estagios-local
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: estagios_fono
+      POSTGRES_USER: estagios
+      POSTGRES_PASSWORD: local-somente-teste
+    volumes:
+      - dados_pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U estagios -d estagios_fono"]
+      interval: 5s
+      retries: 10
+  app:
+    build:
+      context: ..
+      args:
+        VERSAO: local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://estagios:local-somente-teste@db:5432/estagios_fono
+      SECRET_KEY: chave-local-de-teste-com-mais-de-32-caracteres-xyz
+      MIGRAR_NA_SUBIDA: "1"
+      FORWARDED_ALLOW_IPS: "127.0.0.1"
+    ports:
+      - "${PORTA_LOCAL:-8090}:8000"   # porta no host; outra: PORTA_LOCAL=9000 docker compose ...
+    volumes:
+      - ../docs/seed_v2.sql:/seed/seed_v2.sql:ro
+  testes:
+    # Só sobe com --profile testes. Usa o banco estagios_teste (criado na hora), separado
+    # do estagios_fono que o app usa — assim testar não mexe nos dados do teste manual.
+    profiles: ["testes"]
+    image: python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://estagios:local-somente-teste@db:5432/estagios_teste
+      SECRET_KEY: chave-local-de-teste-com-mais-de-32-caracteres-xyz
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    volumes:
+      - ..:/src:ro
+      - cache_pip:/root/.cache/pip
+    entrypoint: ["sh", "/src/docker/rodar_testes.sh"]
+
+volumes:
+  dados_pg:
+  cache_pip:

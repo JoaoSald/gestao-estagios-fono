@@ -43,7 +43,6 @@ class Historico(Base):
     ano: Mapped[int] = mapped_column(Integer, nullable=False)
     aluno_nome: Mapped[str] = mapped_column(String, nullable=False)
     matricula: Mapped[str | None] = mapped_column(String)
-    # Array por área da fase: {nome, carga_exigida, horas_cumpridas, data_conclusao}.
     areas: Mapped[dict | list | None] = mapped_column(JSONB)
     carga_horaria_total: Mapped[int | None] = mapped_column(Integer)
     situacao: Mapped[SituacaoHistorico] = mapped_column(situacao_historico_enum, nullable=False)

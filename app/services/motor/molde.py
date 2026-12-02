@@ -1,13 +1,4 @@
-"""Fase 1 — Materialização do molde (§4).
-
-Unidade atômica = (local, dia). No modelo SLOT (1 local = 1 campo+dia+turno), cada local
-é UMA família de caixas. Fatia as datas viáveis em blocos consecutivos de N encontros;
-cada bloco COMPLETO vira uma caixa. O bloco final incompleto é descartado (§4, passo 5; decisão §11.1) —
-capacidade perdida no ciclo. As caixas saem encadeadas (a próxima começa onde a anterior
-terminou), pois são fatias consecutivas da mesma fila de datas.
-
-Construtor PURO: não toca o banco. A persistência do molde vive em `persistencia.py`.
-"""
+"""Fase 1 — Materialização do molde (§4)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,17 +10,14 @@ from sqlalchemy.orm import Session
 from app.core.rotulos import rotulo
 from app.models.ciclo import Ciclo
 from app.models.local import Local
-from app.services.motor.calendario import ContextoCalendario, horas_sessao, ocorrencias_dia
+from app.services.motor.calendario import (
+    IDX_DIA, ContextoCalendario, horas_sessao, ocorrencias_dia,
+)
 
 
 @dataclass
 class Caixa:
-    """Vaga de onda: uma corrida completa de um grupo numa área (§2).
-
-    N sessões consecutivas no dia fixo do slot. Terminar a caixa = concluir a área.
-    `ocupantes` = aluno_ids; `fixos` = subset pinado (montagem/travada), imune à
-    consolidação e ao auto-preenchimento.
-    """
+    """Vaga de onda: uma corrida completa de um grupo numa área (§2)."""
     local: Local
     area_id: int
     onda: int
@@ -37,9 +25,24 @@ class Caixa:
     data_inicio: date
     data_fim: date
     capacidade: int
-    horas: float                              # horas/semana do slot (= horas_sessao × 1 dia)
+    horas: float
     ocupantes: list[int] = field(default_factory=list)
     fixos: set[int] = field(default_factory=set)
+    familia: tuple = ()
+    locais: tuple = field(init=False, repr=False, compare=False)
+    _por_dia: dict = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        self.locais = tuple(self.familia) if self.familia else (self.local,)
+        self._por_dia = {IDX_DIA[l.dia_semana]: l for l in self.locais}
+
+    @property
+    def intensiva(self) -> bool:
+        return bool(self.familia)
+
+    def local_em(self, d: date) -> Local:
+        """O dia (local) da família em que cai a data `d`; slot comum → o próprio local."""
+        return self._por_dia.get(d.weekday(), self.local)
 
     @property
     def vaga(self) -> int:
@@ -51,28 +54,22 @@ class Caixa:
 
 @dataclass
 class LocalSemGrupo:
-    """Slot ativo que não fecha NENHUM grupo no ciclo — capacidade perdida (§4 passo 5).
-
-    Dado ESTRUTURADO do diagnóstico. A mensagem em prosa (`mensagem`) é derivada daqui,
-    então o motor tem uma só fonte para o aviso e a UI pode pintar/tabelar o mesmo fato
-    (cor da área, nº sugerido de encontros, edição inline). Nome e cor da área NÃO moram
-    aqui: quem resolve rótulo de sub-área ("Mãe - Sub") e cor é a camada de UI, que tem o
-    catálogo à mão.
-    """
+    """Slot ativo que não fecha NENHUM grupo no ciclo — capacidade perdida (§4 passo 5)."""
     local_id: int
     area_id: int
     campo: str
     unidade: str | None
-    dia: str                    # rótulo pt-BR (já passou por `rotulo`)
+    dia: str
     turno: str
     hora_inicio: time
     hora_fim: time
-    encontros: int              # N pedido (do espelho)
-    ocorrencias: int            # ocorrências do dia no ciclo, ANTES dos bloqueios
-    viaveis: int                # datas que sobraram
+    encontros: int
+    ocorrencias: int
+    viaveis: int
     horas_sessao: float
     passagem_grupo: bool
-    causa: str                  # 'sem_docente' | 'encontros_invalidos' | 'datas_insuficientes'
+    causa: str
+    quando: str = ""
 
     @property
     def faltam(self) -> int:
@@ -95,7 +92,7 @@ def mensagem(p: LocalSemGrupo, nome_area: str) -> str:
     onde = f"{nome_area} — {p.campo}"
     if p.causa == "sem_docente":
         return f"{onde} ({p.dia}) sem docente — pulado."
-    onde = f"{onde} ({p.dia}/{p.turno})"
+    onde = f"{onde} ({p.quando or f'{p.dia}/{p.turno}'})"
     if p.causa == "encontros_invalidos":
         return f"{onde}: número de encontros inválido ({p.encontros}) — nenhum grupo gerado."
     return (
@@ -105,11 +102,14 @@ def mensagem(p: LocalSemGrupo, nome_area: str) -> str:
     )
 
 
-def diagnosticar(local: Local, ciclo: Ciclo, ctx: ContextoCalendario, causa: str) -> LocalSemGrupo:
-    """Monta o diagnóstico de um slot que não fechou grupo."""
-    ocorrencias = len(ocorrencias_dia(local.dia_semana, ciclo.data_inicio, ciclo.data_fim))
-    # Sem docente o slot cai por cobertura em TODAS as datas (§4/§8.3) — não vale varrer.
-    viaveis = 0 if causa == "sem_docente" else len(ctx.datas_viaveis(local, ciclo))
+def diagnosticar(local: Local, ciclo: Ciclo, ctx: ContextoCalendario, causa: str,
+                 familia: list[Local] | None = None) -> LocalSemGrupo:
+    """Monta o diagnóstico de um slot (ou grupo intensivo inteiro) que não fechou grupo."""
+    dias = familia or [local]
+    ocorrencias = sum(len(ocorrencias_dia(m.dia_semana, ciclo.data_inicio, ciclo.data_fim))
+                      for m in dias)
+    viaveis = 0 if causa == "sem_docente" else len(
+        {d for m in dias for d in ctx.datas_viaveis(m, ciclo)})
     return LocalSemGrupo(
         local_id=local.id, area_id=local.area_id, campo=local.campo, unidade=local.unidade,
         dia=rotulo(local.dia_semana), turno=rotulo(local.turno),
@@ -117,12 +117,13 @@ def diagnosticar(local: Local, ciclo: Ciclo, ctx: ContextoCalendario, causa: str
         encontros=local.numero_encontros, ocorrencias=ocorrencias, viaveis=viaveis,
         horas_sessao=horas_sessao(local), passagem_grupo=bool(local.passagem_grupo),
         causa=causa,
+        quando=" + ".join(f"{rotulo(m.dia_semana)} {m.hora_inicio:%H:%M}–{m.hora_fim:%H:%M}"
+                          for m in familia) if familia else "",
     )
 
 
 def _nome_area(local: Local) -> str:
-    """Nome da área do local para as mensagens (área — local). Tolera objeto sem a
-    relação carregada (ex.: testes com Local transiente) → cai no id da área."""
+    """Nome da área do local para as mensagens (área — local)."""
     try:
         if local.area is not None:
             return local.area.nome
@@ -137,32 +138,56 @@ def locais_ativos(db: Session, ciclo: Ciclo) -> list[Local]:
     ).order_by(Local.id)).all())
 
 
-def caixas_do_local(local: Local, ciclo: Ciclo, ctx: ContextoCalendario) -> list[Caixa]:
-    """Fatia as datas viáveis do slot em blocos de N; blocos completos viram caixas.
+def unidades(locais: list[Local]) -> list[tuple[Local, list[Local]]]:
+    """Agrupa os locais em UNIDADES de molde: (local, família)."""
+    por_ancora: dict[int, list[Local]] = {}
+    for l in locais:
+        if l.intensivo_ancora_id is not None:
+            por_ancora.setdefault(l.intensivo_ancora_id, []).append(l)
+    out: list[tuple[Local, list[Local]]] = []
+    for l in locais:
+        fam = por_ancora.get(l.intensivo_ancora_id) if l.intensivo_ancora_id else None
+        if not fam or len(fam) < 2 or not any(m.id == l.intensivo_ancora_id for m in fam):
+            out.append((l, []))
+        elif l.id == l.intensivo_ancora_id:
+            out.append((l, sorted(fam, key=lambda m: (IDX_DIA[m.dia_semana], m.id))))
+    return out
 
-    **Passagem de grupo** (`local.passagem_grupo`): ondas consecutivas se sobrepõem em
-    1 dia — o último encontro de uma onda é o primeiro da seguinte (a comissão faz a
-    passagem nesse dia, com o grupo que sai e o que entra juntos). O passo entre inícios
-    de ondas recua 1 dia. Sem passagem, as ondas são fatias disjuntas (a próxima começa
-    depois da anterior). N==1 não admite passagem (o bloco tem 1 dia só).
-    """
+
+def familia_de(local: Local, locais: list[Local]) -> list[Local]:
+    """A família intensiva do local dentro de `locais` (âncora ou membro), ou []."""
+    for ancora, fam in unidades(locais):
+        if fam and any(m.id == local.id for m in fam):
+            return fam
+    return []
+
+
+def caixas_do_local(local: Local, ciclo: Ciclo, ctx: ContextoCalendario,
+                    familia: list[Local] | None = None) -> list[Caixa]:
+    """Fatia as datas viáveis do slot em blocos de N; blocos completos viram caixas."""
     n = local.numero_encontros
     if n <= 0:
         return []
-    datas = ctx.datas_viaveis(local, ciclo)
-    horas = horas_sessao(local)
+    familia = list(familia or [])
+    if len(familia) >= 2:
+        datas = sorted({d for m in familia for d in ctx.datas_viaveis(m, ciclo)})
+        horas = sum(horas_sessao(m) for m in familia)
+    else:
+        familia = []
+        datas = ctx.datas_viaveis(local, ciclo)
+        horas = horas_sessao(local)
     passo = n - 1 if (local.passagem_grupo and n > 1) else n
     caixas: list[Caixa] = []
     onda = 0
     for i in range(0, len(datas), passo):
         bloco = datas[i:i + n]
         if len(bloco) < n:
-            break  # bloco final incompleto → não vira caixa (§4, passo 5)
+            break
         onda += 1
         caixas.append(Caixa(
             local=local, area_id=local.area_id, onda=onda,
             datas=bloco, data_inicio=bloco[0], data_fim=bloco[-1],
-            capacidade=local.capacidade, horas=horas,
+            capacidade=local.capacidade, horas=horas, familia=tuple(familia),
         ))
     return caixas
 
@@ -175,35 +200,24 @@ def materializar_molde(
     avisos: list[str] | None = None,
     perdidos: list[LocalSemGrupo] | None = None,
 ) -> list[Caixa]:
-    """Molde do ciclo: todas as caixas de todos os slots ativos. Determinístico (§4).
-
-    Local ativo sem docente é pulado ('todo local ativo precisa de docente' é
-    validação, não constraint).
-
-    Diagnóstico dos slots que não fecham grupo: `perdidos` recebe o dado ESTRUTURADO
-    (`LocalSemGrupo`) e `avisos` a mesma coisa em prosa — ambos derivados da mesma
-    apuração, então a tela e o log nunca divergem. Os dois são opcionais.
-    """
+    """Molde do ciclo: todas as caixas de todos os slots ativos. Determinístico (§4)."""
     if locais is None:
         locais = locais_ativos(db, ciclo)
     caixas: list[Caixa] = []
-    for local in locais:
-        # Local ativo que não fecha NENHUMA caixa some da escala em silêncio — diagnostica
-        # por quê. Causa típica: numero_encontros ≈ nº de ocorrências do dia no ciclo, e
-        # feriados/afastamentos/recesso derrubam as datas viáveis abaixo de N (o bloco final
-        # fica incompleto e é descartado, §4 passo 5).
+    for local, familia in unidades(locais):
         causa: str | None = None
         caixas_local: list[Caixa] = []
-        if local.docente_id is None:
+        com_docente = [m for m in (familia or [local]) if m.docente_id is not None]
+        if not com_docente:
             causa = "sem_docente"
         else:
-            caixas_local = caixas_do_local(local, ciclo, ctx)
+            caixas_local = caixas_do_local(local, ciclo, ctx, familia)
             if not caixas_local:
                 causa = ("encontros_invalidos" if local.numero_encontros <= 0
                          else "datas_insuficientes")
 
         if causa is not None and (avisos is not None or perdidos is not None):
-            diag = diagnosticar(local, ciclo, ctx, causa)
+            diag = diagnosticar(local, ciclo, ctx, causa, familia)
             if perdidos is not None:
                 perdidos.append(diag)
             if avisos is not None:

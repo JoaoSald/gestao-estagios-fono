@@ -1,9 +1,4 @@
-"""Fábricas de dados para os testes do motor.
-
-Tudo é criado DENTRO da transação revertida do `db_session` (via `flush`, sem `commit`),
-então o banco real `estagios_fono` nunca é tocado. O seed já traz catálogos e 1 ciclo,
-mas ZERO alunos — estas fábricas montam cenários controlados.
-"""
+"""Fábricas de dados para os testes do motor."""
 from __future__ import annotations
 
 import math
@@ -114,22 +109,13 @@ def evento(db: Session, cic: Ciclo, inicio: date, fim: date, *,
     return e
 
 
-# Senha dos usuários de teste, hasheada UMA vez para a suíte toda: bcrypt custa ~170 ms
-# por hash de propósito, e pagar isso em cada teste que usa a fixture `client` somaria
-# dezenas de segundos — o bastante para desequilibrar os testes do motor, que têm
-# orçamento de TEMPO (`ORCAMENTO_SUGESTOES` em analise_grade).
 SENHA_TESTE = "senha1234"
 _HASH_SENHA_TESTE = hash_senha(SENHA_TESTE)
 
 
 def usuario(db: Session, perfil: PerfilUsuario, *, nome: str | None = None,
             senha: str | None = None, matricula: str | None = None) -> Usuario:
-    """Conta de acesso para os testes de autorização (FASE 6).
-
-    Hash real (bcrypt), não hash falso: é o caminho do login de verdade que interessa
-    testar. `senha=None` reaproveita o hash de `SENHA_TESTE`; passar outra senha paga um
-    hash novo (só quem testa senha específica precisa disso).
-    """
+    """Conta de acesso para os testes de autorização (FASE 6)."""
     n = _uid()
     u = Usuario(
         nome=nome or f"{perfil.value.capitalize()} Teste {n}",

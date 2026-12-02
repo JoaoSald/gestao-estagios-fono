@@ -20,7 +20,6 @@ class Area(Base):
     __tablename__ = "areas"
     __table_args__ = (
         CheckConstraint("carga_exigida > 0", name="ck_area_carga"),
-        # No máximo UMA área pré-requisito (Audiologia I): índice único parcial.
         Index("uq_area_prereq", "pre_requisito", unique=True,
               postgresql_where=text("pre_requisito")),
     )
@@ -35,12 +34,9 @@ class Area(Base):
     pre_requisito: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
-    # Área COMPOSTA (container, ex.: Audiologia II, Hospitalar): não é matriculável
-    # nem alocável (não tem locais). O aluno cursa as SUB-ÁREAS (leaf).
     composta: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
-    # Sub-área de uma composta: aponta para a área-mãe (container). Área simples/mãe = NULL.
-    # A CH da mãe = soma das CHs das sub-áreas; matrícula/conclusão são por sub-área.
     area_mae_id: Mapped[int | None] = mapped_column(ForeignKey("areas.id"))
+    ativa: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
     mae: Mapped["Area | None"] = relationship("Area", remote_side="Area.id", back_populates="sub_areas")
     sub_areas: Mapped[list["Area"]] = relationship("Area", back_populates="mae")
@@ -53,7 +49,6 @@ class Docente(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     nome: Mapped[str] = mapped_column(String, nullable=False, unique=True)
-    # Login institucional UFCSPA + destino das notificações do sistema.
     email: Mapped[str | None] = mapped_column(String)
     ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
@@ -62,13 +57,7 @@ class Docente(Base):
 
 
 class Preceptor(Base):
-    """Responsável de campo, EXTERNO à UFCSPA (sem login institucional).
-
-    A conta é gerada a partir do e-mail (por isso obrigatório). Catálogo
-    permanente; 1 preceptor pode responder por N locais. O preceptor de um
-    local é uma referência POLIMÓRFICA (locais.preceptor_tipo/preceptor_id):
-    pode apontar para cá (externo) ou para um docente.
-    """
+    """Responsável de campo, EXTERNO à UFCSPA (sem login institucional)."""
     __tablename__ = "preceptores"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

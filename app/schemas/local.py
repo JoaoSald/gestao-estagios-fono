@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 from app.models.enums import DiaSemana, Turno
 from app.schemas.common import ORMModel
 
+MOTIVO_MAX = 120
+
 
 class LocalBase(BaseModel):
     area_id: int
@@ -37,13 +39,7 @@ class LocalBase(BaseModel):
 
 
 class LocalCreate(LocalBase):
-    """Form do slot. Aceita docente E preceptor já na criação.
-
-    O passo 'Config. de campo' continua existindo (atribuição em lote), mas deixou de ser
-    pré-requisito: a cobertura do slot (docente + preceptor) precisa estar completa no
-    próprio passo de cadastro para o validador de locais dizer a verdade sobre as datas
-    viáveis — sem preceptor ele subestima a cobertura (§4/§8.3).
-    """
+    """Form do slot. Aceita docente E preceptor já na criação."""
     preceptor_tipo: Literal["externo", "docente"] | None = None
     preceptor_id: int | None = None
 
@@ -75,11 +71,7 @@ class LocalUpdate(BaseModel):
 
 
 class LocalConfigCampo(BaseModel):
-    """Passo 'Configurações de campo': atribui docente e preceptor ao slot.
-
-    Preceptor é polimórfico: `preceptor_tipo` diz em qual catálogo `preceptor_id`
-    aponta. Ambos nulos = sem preceptor separado (só o docente responde).
-    """
+    """Passo 'Configurações de campo': atribui docente e preceptor ao slot."""
     docente_id: int | None = None
     preceptor_tipo: Literal["externo", "docente"] | None = None
     preceptor_id: int | None = None
@@ -94,7 +86,7 @@ class LocalConfigCampo(BaseModel):
 
 
 class IndisponibilidadeCreate(BaseModel):
-    motivo: str | None = None
+    motivo: str | None = Field(default=None, max_length=MOTIVO_MAX)
     data_inicio: date
     data_fim: date
 
@@ -132,3 +124,4 @@ class LocalOut(ORMModel):
     numero_encontros: int
     passagem_grupo: bool
     ativo: bool
+    intensivo_ancora_id: int | None = None

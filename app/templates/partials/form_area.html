@@ -1,30 +1,27 @@
 {% import "_macros.html" as ui %}
 {% set edit = obj is not none %}
 {% set is_sub = edit and obj.area_mae_id %}
+{% set is_composta = edit and subs %}
 {% call ui.modal_form(('Editar' if edit else 'Nova') ~ (' sub-área' if is_sub else ' área'),
        '/ui/areas/' ~ obj.id if edit else '/ui/areas',
        'put' if edit else 'post', erro, target=(target or '#tbody-areas')) %}
   {{ ui.campo('Nome', 'nome', obj.nome if edit else '', required=true) }}
+  {% if is_composta %}
+  <div class="field"><label>Carga horária total (h)</label>
+    <input class="input" type="number" value="{{ subs_soma }}" readonly disabled>
+    <div class="hint" style="margin-top:.3rem">Soma das sub-áreas, calculada sozinha. Ajuste a CH de cada sub-área.</div></div>
+  {% else %}
   {{ ui.campo(('Carga horária (h)' if is_sub else 'Carga horária total (h)'), 'carga_exigida', (obj.carga_exigida if edit else 60), tipo='number', required=true) }}
+  {% endif %}
+  {% if is_sub %}
+  {{ ui.campo_select('Pertence à área', 'area_mae_id', maes, obj.area_mae_id) }}
+  {% endif %}
   {{ ui.campo_select('Fase', 'fase', fases, (obj.fase.value if edit else '9_10')) }}
   {% if not is_sub %}{{ ui.campo_check('É pré-requisito (Audiologia I) — não bloqueia, só avisa', 'pre_requisito', obj.pre_requisito if edit else false) }}{% endif %}
 
   {% if not is_sub %}
   <div style="margin-top:.4rem;border-top:1px solid var(--border);padding-top:.8rem">
-    <label style="margin:0;font-weight:700">Sub-áreas <span class="dim" style="font-weight:400">(opcional — obrigatórias, com CH que somam o total{% if edit and subs %} · soma {{ subs_soma }}h de {{ obj.carga_exigida }}h{% endif %})</span></label>
-
-    {% if edit and subs %}
-      {% if subs_soma != obj.carga_exigida %}
-      <div class="field-err" style="margin:.5rem 0;padding:.5rem .7rem;border:1px solid #f59e0b66;border-radius:9px;background:#f59e0b18;color:var(--text)">
-        ⚠ As sub-áreas somam <strong>{{ subs_soma }}h</strong>, mas a carga total da área é <strong>{{ obj.carga_exigida }}h</strong>
-        ({{ '%+d'|format(subs_soma - obj.carga_exigida) }}h). Ajuste a CH das sub-áreas ou o total da área para fechar.
-      </div>
-      {% else %}
-      <div style="margin:.5rem 0;padding:.5rem .7rem;border:1px solid #22c55e55;border-radius:9px;background:#22c55e14;color:var(--text)">
-        ✓ As sub-áreas fecham a carga total ({{ obj.carga_exigida }}h).
-      </div>
-      {% endif %}
-    {% endif %}
+    <label style="margin:0;font-weight:700">Sub-áreas <span class="dim" style="font-weight:400">(opcional; a CH total da área é a soma delas{% if edit and subs %}: {{ subs_soma }}h{% endif %})</span></label>
 
     {% if edit %}
       <div style="display:flex;flex-direction:column;gap:.3rem;margin:.5rem 0">
@@ -34,16 +31,14 @@
           <span class="row-actions" style="display:flex;gap:.15rem">
             <button type="button" class="icon-btn btn-sm" title="Editar nome/CH da sub-área"
               hx-get="/ui/areas/{{ s.id }}/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('edit') }}</button>
-            <button type="button" class="icon-btn btn-sm" title="Remover sub-área"
-              hx-delete="/ui/areas/{{ s.id }}/subarea" hx-target="#modal-root" hx-swap="innerHTML"
-              hx-confirm="Remover a sub-área {{ s.nome }}?">{{ ui.icon('trash') }}</button>
+            <button type="button" class="icon-btn btn-sm" title="Remover sub-área deste ciclo"
+              hx-get="/ui/areas/{{ s.id }}/remover" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('trash') }}</button>
           </span>
         </div>
         {% else %}<div class="dim" style="padding:.15rem 0">Nenhuma sub-área ainda.</div>
         {% endfor %}
       </div>
 
-      {# Cadastro explícito (item 1): preencha nome + CH e confirme no botão ao lado (ou Enter). #}
       <div class="grid" style="grid-template-columns:1fr 110px auto;gap:.5rem;align-items:end">
         <div class="field" style="margin:0"><label>Nome da sub-área</label>
           <input class="input" name="sub_nome" id="sub_nome" placeholder="Ex.: Adulto"

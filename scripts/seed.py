@@ -1,36 +1,27 @@
-"""Seed reproduzível dos catálogos (ciclo 2026, áreas, docentes, locais).
-
-Executa o SQL canônico `docs/seed_v2.sql` (fonte de verdade, derivado do
-ESPELHO 2026) contra o banco apontado por DATABASE_URL (.env).
-
-- Re-executável: limpa os catálogos (TRUNCATE ... RESTART IDENTITY CASCADE)
-  antes de inserir. CUIDADO: o CASCADE em `ciclos` apaga também alunos,
-  matrículas, eventos etc. — use só para (re)semear um banco de catálogo.
-
-Uso:
-    python scripts/seed.py
-"""
+"""Seed reproduzível dos catálogos (ciclo 2026, áreas, docentes, locais)."""
+import argparse
+import getpass
 import sys
 from pathlib import Path
 
 from sqlalchemy import text
 
-# Permite rodar como "python scripts/seed.py" a partir da raiz do repo.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core.database import engine  # noqa: E402
+from app.core.database import SessionLocal, engine  # noqa: E402
+from app.core import auditoria  # noqa: E402
+from app.core.auditoria import AcaoAuditoria  # noqa: E402
+import app.models  # noqa: E402,F401  (liga a auditoria)
 
 SEED_SQL = Path(__file__).resolve().parents[1] / "docs" / "seed_v2.sql"
 
-# Ordem de TRUNCATE (filhos antes; CASCADE cobre dependentes de ciclos).
 TABELAS_CATALOGO = ["locais", "preceptores", "docentes", "areas", "ciclos"]
 
 
-def _corpo_sql() -> str:
-    """Lê o seed_v2.sql e remove comentários e o BEGIN/COMMIT (a transação
-    é controlada aqui). Sobram só os INSERTs e os setval()."""
+def _corpo_sql(caminho: Path) -> str:
+    """Lê o seed_v2.sql e remove comentários e o BEGIN/COMMIT (a transação é controlada aqui)."""
     linhas = []
-    for raw in SEED_SQL.read_text(encoding="utf-8").splitlines():
+    for raw in caminho.read_text(encoding="utf-8").splitlines():
         s = raw.strip()
         if s.startswith("--") or s == "":
             continue
@@ -40,17 +31,34 @@ def _corpo_sql() -> str:
     return "\n".join(linhas)
 
 
-def main() -> None:
-    corpo = _corpo_sql()
+def main() -> int:
+    ap = argparse.ArgumentParser(description="(Re)semeia os catálogos. APAGA ciclos e tudo que depende deles.")
+    ap.add_argument("arquivo", nargs="?", default=str(SEED_SQL), help="SQL de seed (padrão: docs/seed_v2.sql)")
+    ap.add_argument("--forcar", action="store_true",
+                    help="roda mesmo com alunos cadastrados (o CASCADE apaga alunos, matrículas, escala…)")
+    args = ap.parse_args()
+    caminho = Path(args.arquivo)
+    if not caminho.is_file():
+        print(f"Arquivo de seed não encontrado: {caminho}", file=sys.stderr)
+        return 1
+
+    with engine.connect() as conn:
+        alunos = conn.execute(text("SELECT count(*) FROM alunos")).scalar()
+    if alunos and not args.forcar:
+        print(f"Recusado: o banco tem {alunos} aluno(s). O seed faz TRUNCATE ... CASCADE em "
+              "`ciclos` e apagaria alunos, matrículas e a escala. Se é mesmo isso, rode com "
+              "--forcar (e tenha um backup).", file=sys.stderr)
+        return 1
+
+    corpo = _corpo_sql(caminho)
     with engine.begin() as conn:
         print("Limpando catálogos (TRUNCATE ... RESTART IDENTITY CASCADE)…")
         conn.execute(text(
             "TRUNCATE TABLE " + ", ".join(TABELAS_CATALOGO) + " RESTART IDENTITY CASCADE"
         ))
-        print("Inserindo seed de docs/seed_v2.sql…")
+        print(f"Inserindo seed de {caminho}…")
         conn.exec_driver_sql(corpo)
 
-    # Conferência
     with engine.connect() as conn:
         print("\n[OK] Seed aplicado. Contagens:")
         for t in ["ciclos", "areas", "docentes", "preceptores", "locais"]:
@@ -58,5 +66,15 @@ def main() -> None:
             print(f"   - {t:12s}: {n}")
 
 
+    # SQL cru não passa pelos eventos do ORM: a auditoria é registrada explicitamente.
+    with auditoria.contexto_script("seed", operador=getpass.getuser()), SessionLocal() as db:
+        auditoria.registrar(db, AcaoAuditoria.SCRIPT, dados={
+            "script": "seed", "arquivo": caminho.name, "forcar": args.forcar,
+            "tabelas_truncadas": TABELAS_CATALOGO, "alunos_antes": alunos,
+        })
+        db.commit()
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,8 +1,4 @@
-"""Eventos de meio de ciclo (§7/§8) — reajuste de raio pequeno.
-
-O molde é fixo; o dia a dia é operação de CONTEÚDO. Só afastamento/feriado tardio muda
-datas (reflow da caixa em andamento). Desmatrícula (§8.2) vive em `services/desmatricula.py`.
-"""
+"""Eventos de meio de ciclo (§7/§8) — reajuste de raio pequeno."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -22,6 +18,17 @@ from app.services.motor import calendario, encontros, estado, molde
 from app.services.motor.ajuste import ResultadoAjuste, _bloqueados
 from app.services.motor.calendario import ocorrencias_dia
 from app.services.motor.restricoes import viola_restricoes
+
+
+def _unidade(db: Session, local: Local) -> tuple[Local, list[Local]]:
+    """(âncora, família) do local entre os ativos do ciclo; slot comum → (local, [])."""
+    if local.intensivo_ancora_id is None:
+        return local, []
+    fam = molde.familia_de(local, molde.locais_ativos(db, local.ciclo))
+    if not fam:
+        return local, []
+    ancora = next(m for m in fam if m.id == local.intensivo_ancora_id)
+    return ancora, fam
 
 
 def nova_matricula(db: Session, aluno_id: int, area_id: int) -> ResultadoAjuste:
@@ -56,8 +63,9 @@ def nova_matricula(db: Session, aluno_id: int, area_id: int) -> ResultadoAjuste:
 
 def novo_local(db: Session, local_id: int) -> dict:
     """Materializa as caixas do local novo e oferece as vagas à fila (§8.4). Raio: 1 local."""
-    local = common.obter_ou_404(db, Local, local_id, "Local")
-    if local.docente_id is None:
+    local, familia = _unidade(db, common.obter_ou_404(db, Local, local_id, "Local"))
+    local_id = local.id
+    if all(m.docente_id is None for m in (familia or [local])):
         raise DomainError("Defina o docente do local antes de materializar seus grupos.")
     ciclo = local.ciclo
     ctx = calendario.carregar_contexto(db, ciclo)
@@ -69,7 +77,7 @@ def novo_local(db: Session, local_id: int) -> dict:
         )).all()
     }
     criadas = 0
-    for cx in molde.caixas_do_local(local, ciclo, ctx):
+    for cx in molde.caixas_do_local(local, ciclo, ctx, familia):
         if cx.onda in existentes:
             continue
         status = StatusGrupo.em_andamento if cx.data_inicio <= hoje else StatusGrupo.previsto
@@ -80,7 +88,6 @@ def novo_local(db: Session, local_id: int) -> dict:
         criadas += 1
     db.flush()
 
-    # Oferece à fila: matrículas em_andamento da área SEM alocação ativa, por ordenamento.
     mv = estado.carregar_molde_vivo(db, ciclo, ctx)
     novas = sorted(
         [(gid, cx) for gid, cx in mv.caixas.items() if cx.local.id == local_id],
@@ -96,7 +103,7 @@ def novo_local(db: Session, local_id: int) -> dict:
     for mat in espera:
         aluno_id = mat.aluno_id
         if any(aluno_id in cx.ocupantes for cx in mv.caixas.values() if cx.area_id == local.area_id):
-            continue  # já alocado nessa área
+            continue
         comp = mv.compromissos(aluno_id)
         bloq = _bloqueados(db, aluno_id)
         for gid, cx in novas:
@@ -110,15 +117,14 @@ def novo_local(db: Session, local_id: int) -> dict:
     return {"caixas_criadas": criadas, "alocados": alocados}
 
 
-# ==================== Reflow / descarte / pendências (§8.3) ====================
 @dataclass
 class ImpactoLocal:
     local_id: int
     campo: str
     caixas_reflowadas: int = 0
     sessoes_movidas: int = 0
-    conclusoes: list = field(default_factory=list)   # {aluno, de, para}
-    descartes: list = field(default_factory=list)    # {aluno, feitos, total}
+    conclusoes: list = field(default_factory=list)
+    descartes: list = field(default_factory=list)
 
     def tem(self) -> bool:
         return bool(self.sessoes_movidas or self.descartes or self.conclusoes)
@@ -126,21 +132,13 @@ class ImpactoLocal:
 
 @dataclass
 class ResumoImpacto:
-    locais: list = field(default_factory=list)        # ImpactoLocal
+    locais: list = field(default_factory=list)
     novas_caixas: int = 0
-    colocados: list = field(default_factory=list)     # {aluno, local, data_inicio}
-    aguardando: list = field(default_factory=list)    # {aluno, area_id, motivo}
+    colocados: list = field(default_factory=list)
+    aguardando: list = field(default_factory=list)
 
     def tem_mudanca(self) -> bool:
-        """Há algo A APLICAR? `aguardando` de propósito NÃO conta.
-
-        `aguardando` é o oposto de uma mudança: é o aluno que o reflow tentou sentar e
-        NÃO conseguiu ("sem grupo futuro viável"). Contá-lo deixava a pendência acesa
-        para sempre — aplicar o remanejo não muda nada, o aluno continua sem caixa, e no
-        render seguinte o modal pedia revisão de novo. Aluno na fila sem vaga é **alerta
-        informativo** (§9), não gatilho de remanejo: pela §7.1 o que destrava a fila é
-        infraestrutura nova (local/dia/área), e é ela que acende a pendência.
-        """
+        """Há algo A APLICAR? `aguardando` de propósito NÃO conta."""
         return bool(any(i.tem() for i in self.locais) or self.novas_caixas
                     or self.colocados)
 
@@ -166,8 +164,7 @@ def _alocs_ativas_do_grupo(db: Session, local_id: int, aluno_ids: list[int]) -> 
 
 
 def _descartar(db: Session, aloc: Alocacao, grupo_id: int, hoje: date, imp: ImpactoLocal) -> None:
-    """Caixa não fecha no ciclo → cancela a alocação e as sessões FUTURAS, preserva as
-    cumpridas (carry-forward) e devolve o aluno à fila (matrícula segue em_andamento)."""
+    """Caixa não fecha no ciclo → cancela a alocação e as sessões FUTURAS, preserva as cumpridas (carry-forward) e devolve o aluno à fila (matrícula segue em_andamento)."""
     for s in db.scalars(select(Sessao).where(
         Sessao.alocacao_id == aloc.id, Sessao.status == StatusSessao.prevista, Sessao.data >= hoje
     )).all():
@@ -180,37 +177,50 @@ def _descartar(db: Session, aloc: Alocacao, grupo_id: int, hoje: date, imp: Impa
         db.delete(ga)
     m = db.get(Matricula, aloc.matricula_id)
     if m is not None:
-        m.data_conclusao_prevista = None  # matrícula segue em_andamento → volta à fila
+        m.data_conclusao_prevista = None
         cont = encontros.contar_encontros(db, m)
         imp.descartes.append({"aluno": _nome_aluno(db, aloc.aluno_id),
                               "feitos": cont["feitos"], "total": cont["total"]})
     db.flush()
 
 
+def _redatar(sessao: Sessao, nova: date, dia: Local) -> None:
+    """Move a sessão para `nova`, com o horário do local-dia em que ela cai agora."""
+    from decimal import Decimal
+    sessao.data = nova
+    if (sessao.hora_inicio, sessao.hora_fim) != (dia.hora_inicio, dia.hora_fim):
+        sessao.hora_inicio, sessao.hora_fim = dia.hora_inicio, dia.hora_fim
+        sessao.horas = Decimal(str(round(calendario.horas_sessao(dia), 2)))
+
+
 def _redistribuir_local(db: Session, ciclo, local: Local, ctx, hoje: date, resumo: ResumoImpacto) -> None:
-    """Reflui as caixas do local de `hoje` em diante, ENCADEADAS (a próxima começa depois
-    da anterior — o slot não roda 2 grupos juntos). Caixa que não fecha no ciclo é
-    descartada com carry-forward (§8.3). Concluídas/passadas ficam intactas."""
+    """Reflui as caixas do local de `hoje` em diante, ENCADEADAS (a próxima começa depois da
+    anterior — o slot não roda 2 grupos juntos). Caixa que não fecha no ciclo é descartada com
+    carry-forward (§8.3). Concluídas/passadas ficam intactas.
+    """
     grupos = list(db.scalars(select(Grupo).where(
         Grupo.ciclo_id == ciclo.id, Grupo.local_id == local.id
     ).order_by(Grupo.data_inicio)).all())
     if not grupos:
         return
     n = local.numero_encontros or 0
-    stream = [d for d in ocorrencias_dia(local.dia_semana, hoje, ciclo.data_fim)
-              if not ctx.data_bloqueada(d, local)]
+    _, familia = _unidade(db, local)
+    dias = familia or [local]
+    por_dia = {calendario.IDX_DIA[m.dia_semana]: m for m in dias}
+    stream = sorted(d for m in dias for d in ocorrencias_dia(m.dia_semana, hoje, ciclo.data_fim)
+                    if not ctx.data_bloqueada(d, m))
     ci = 0
     imp = ImpactoLocal(local_id=local.id, campo=local.campo)
     for g in grupos:
         if g.data_fim < hoje:
-            continue  # caixa passada/concluída — intacta
+            continue
         aluno_ids = [m.aluno_id for m in g.membros]
         alocs = _alocs_ativas_do_grupo(db, local.id, aluno_ids)
         em_andamento = g.data_inicio <= hoje
 
-        if not alocs:                       # caixa vazia
+        if not alocs:
             if em_andamento:
-                continue                    # já rodando, sem alunos → não mexe
+                continue
             block = stream[ci:ci + n]
             if len(block) < n:
                 ci = len(stream)
@@ -219,7 +229,6 @@ def _redistribuir_local(db: Session, ciclo, local: Local, ctx, hoje: date, resum
             g.data_inicio, g.data_fim = block[0], block[-1]
             continue
 
-        # caixa com alunos: futuras a re-datar (em andamento) ou todas (futura)
         fut: dict[int, list] = {}
         need = 0
         for a in alocs:
@@ -231,7 +240,7 @@ def _redistribuir_local(db: Session, ciclo, local: Local, ctx, hoje: date, resum
             need = max(need, len(fs))
 
         block = stream[ci:ci + need]
-        if len(block) < need:               # não fecha no ciclo → descarte + carry-forward
+        if len(block) < need:
             for a in alocs:
                 _descartar(db, a, g.id, hoje, imp)
             ci = len(stream)
@@ -244,7 +253,7 @@ def _redistribuir_local(db: Session, ciclo, local: Local, ctx, hoje: date, resum
             alvo = block[:len(fs)]
             for s, nd in zip(fs, alvo):
                 if s.data != nd:
-                    s.data = nd
+                    _redatar(s, nd, por_dia.get(nd.weekday(), local))
                     moved += 1
             if alvo:
                 a.data_fim_prevista = alvo[-1]
@@ -268,15 +277,14 @@ def _redistribuir_local(db: Session, ciclo, local: Local, ctx, hoje: date, resum
 
 
 def _materializar_faltantes(db: Session, ciclo, ctx, hoje: date) -> int:
-    """Cria os Grupos que faltam para os locais ativos (novo local §8.4 + caixas
-    sempre visíveis, mesmo vazias). Retorna quantas caixas foram criadas."""
+    """Cria os Grupos que faltam para os locais ativos (novo local §8.4 + caixas sempre visíveis, mesmo vazias)."""
     criadas = 0
-    for local in molde.locais_ativos(db, ciclo):
-        if local.docente_id is None:
+    for local, familia in molde.unidades(molde.locais_ativos(db, ciclo)):
+        if all(m.docente_id is None for m in (familia or [local])):
             continue
         existentes = {g.onda for g in db.scalars(select(Grupo).where(
             Grupo.ciclo_id == ciclo.id, Grupo.local_id == local.id)).all()}
-        for cx in molde.caixas_do_local(local, ciclo, ctx):
+        for cx in molde.caixas_do_local(local, ciclo, ctx, familia):
             if cx.onda in existentes:
                 continue
             status = StatusGrupo.em_andamento if cx.data_inicio <= hoje else StatusGrupo.previsto
@@ -288,8 +296,7 @@ def _materializar_faltantes(db: Session, ciclo, ctx, hoje: date) -> int:
 
 
 def _colocar_aguardando(db: Session, ciclo, ctx, hoje: date, resumo: ResumoImpacto) -> None:
-    """Coloca matrículas em_andamento SEM alocação ativa (aluno novo §8.1, troca de área
-    §8.6, ou aluno vindo de descarte) na caixa FUTURA mais cedo com vaga viável."""
+    """Coloca matrículas em_andamento SEM alocação ativa (aluno novo §8.1, troca de área §8.6, ou aluno vindo de descarte) na caixa FUTURA mais cedo com vaga viável."""
     mv = estado.carregar_molde_vivo(db, ciclo, ctx)
     mats = db.scalars(select(Matricula).join(Aluno, Matricula.aluno_id == Aluno.id)
         .where(Aluno.ciclo_id == ciclo.id, Matricula.status == StatusMatricula.em_andamento)
@@ -317,9 +324,7 @@ def _colocar_aguardando(db: Session, ciclo, ctx, hoje: date, resumo: ResumoImpac
 
 
 def _processar_pendencias(db: Session, ciclo, hoje: date | None = None) -> ResumoImpacto:
-    """Reconcilia a escala com o estado atual da infraestrutura, PONTUALMENTE (§7.3):
-    materializa caixas faltantes, reflui/descarta as afetadas e coloca a fila em caixas
-    futuras. Não commita — quem chama decide (aplicar = commit; simular = rollback)."""
+    """Reconcilia a escala com o estado atual da infraestrutura, PONTUALMENTE (§7.3)"""
     hoje = hoje or date.today()
     ctx = calendario.carregar_contexto(db, ciclo)
     resumo = ResumoImpacto()
@@ -335,8 +340,7 @@ def _processar_pendencias(db: Session, ciclo, hoje: date | None = None) -> Resum
 
 
 def simular_impacto(db: Session, ciclo=None) -> ResumoImpacto:
-    """DRY-RUN (§7.3): calcula o impacto de aplicar as pendências SEM persistir.
-    Usa um savepoint que é revertido no fim — reaproveita exatamente a lógica do apply."""
+    """DRY-RUN (§7.3): calcula o impacto de aplicar as pendências SEM persistir."""
     ciclo = ciclo or common.exigir_ciclo_ativo(db)
     sp = db.begin_nested()
     try:
@@ -357,9 +361,8 @@ def aplicar_pendencias(db: Session, ciclo=None) -> ResumoImpacto:
 
 
 def reflow_afastamento(db: Session, local_id: int, dia_afetado: date | None = None) -> dict:
-    """Reflow pontual de UM local (§8.3) — usado pelo endpoint direto. Empurra as sessões
-    futuras (a partir de hoje) e descarta com carry-forward se não fechar no ciclo."""
-    local = common.obter_ou_404(db, Local, local_id, "Local")
+    """Reflow pontual de UM local (§8.3) — usado pelo endpoint direto."""
+    local, _ = _unidade(db, common.obter_ou_404(db, Local, local_id, "Local"))
     ciclo = local.ciclo
     ctx = calendario.carregar_contexto(db, ciclo)
     resumo = ResumoImpacto()

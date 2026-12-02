@@ -6,17 +6,14 @@
     <div class="flex between" style="display:flex;justify-content:space-between;align-items:center;margin:.6rem 0 .55rem;gap:.6rem">
       <div style="display:flex;align-items:center;gap:.55rem">
         <b>{{ titulo }}</b>
-        {# item 10: contador em destaque #}
         <span class="badge b-andamento" style="font-size:.9rem;padding:.15rem .6rem"><span class="dt"></span>{{ rows|length }} aluno(s)</span>
       </div>
       <button class="btn btn-secondary btn-sm" hx-get="/ui/alunos/form?semestre={{ sem_novo }}" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('plus') }} Novo aluno{{ ' do mini-ciclo' if sem_novo == 7 else '' }}</button>
     </div>
     <div class="hint" style="margin:-.3rem 0 .5rem">{{ sub }}</div>
 
-    {# item 13: busca por nome em tempo real #}
     {{ ui.busca_local('Buscar aluno por nome…') }}
 
-    {# item 14: até ~10 alunos visíveis; acima disso, rolagem interna (a lista rola, não a página) #}
     <div class="tbl-wrap scroll-y" style="margin-top:.5rem;max-height:26rem;overflow-y:auto"><table class="tbl">
       <thead><tr><th>Aluno</th><th>Matrícula</th><th>E-mail</th><th>Sem.</th><th>Matrículas</th><th>Prioridade</th><th></th></tr></thead>
       <tbody>

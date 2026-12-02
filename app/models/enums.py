@@ -1,9 +1,4 @@
-"""ENUMs do domínio — espelham 1:1 os CREATE TYPE do DDL (modelagem_dados_v2.sql).
-
-Cada enum Python vira um tipo ENUM nativo do PostgreSQL. Os valores (`.value`)
-são exatamente as strings que vão pro banco; os nomes dos membros existem só
-para o código Python (por isso `_5`/`_6_7`, que não podem começar com dígito).
-"""
+"""ENUMs do domínio — espelham 1:1 os CREATE TYPE do DDL (modelagem_dados_v2.sql)."""
 import enum
 
 from sqlalchemy import Enum as SAEnum
@@ -27,8 +22,8 @@ class DiaSemana(str, enum.Enum):
 
 
 class FaseArea(str, enum.Enum):
-    _7 = "7"          # mini-ciclo (7º semestre): só Audiologia I
-    _9_10 = "9_10"    # 9º/10º: demais áreas
+    _7 = "7"
+    _9_10 = "9_10"
 
 
 class StatusCiclo(str, enum.Enum):
@@ -40,8 +35,8 @@ class StatusCiclo(str, enum.Enum):
 class StatusMatricula(str, enum.Enum):
     em_andamento = "em_andamento"
     concluida = "concluida"
-    interrompida = "interrompida"   # aluno parou por motivo extraordinário (ver regra §6.1)
-    incompleta = "incompleta"       # período da caixa fechou com feitos < N → carry-forward (grade-primeiro, §10.5)
+    interrompida = "interrompida"
+    incompleta = "incompleta"
 
 
 class StatusAlocacao(str, enum.Enum):
@@ -90,13 +85,7 @@ class SituacaoHistorico(str, enum.Enum):
 
 
 class PerfilUsuario(str, enum.Enum):
-    """Quem acessa o quê (FASE 6). A ordem é do mais para o menos privilegiado.
-
-    `coordenacao` faz tudo (é a comissão); `docente` e `aluno` são SOMENTE LEITURA —
-    a diferença entre os dois é o alcance: o docente também lê painel e histórico, o
-    aluno vê apenas a escala (`/ui/estagios`). Quem manda no que cada um alcança é
-    `app/core/navegacao.py` (menu) + as dependências de `routers/ui/deps.py` (rota).
-    """
+    """Quem acessa o quê (FASE 6). A ordem é do mais para o menos privilegiado."""
 
     administrador = "administrador"
     coordenacao = "coordenacao"
@@ -104,35 +93,27 @@ class PerfilUsuario(str, enum.Enum):
     aluno = "aluno"
 
 
-# Perfis que EDITAM. Todo o resto é leitura — inclusive perfil novo que apareça,
-# porque o gate pergunta "está nesta lista?" e não "não está na lista de leitura?".
 PERFIS_EDICAO: frozenset[PerfilUsuario] = frozenset(
     {PerfilUsuario.administrador, PerfilUsuario.coordenacao}
 )
 
 
 def pg_enum(py_enum: type[enum.Enum], name: str) -> SAEnum:
-    """Cria o tipo SQLAlchemy Enum mapeado para um ENUM nativo do Postgres.
-
-    - `values_callable`: usa o `.value` (e não o nome do membro) como valor no banco.
-    - `create_type=False`: quem cria/derruba o TYPE é a migration do Alembic,
-      não o create_table (evita erro de "type já existe" em tabelas repetidas).
-    """
+    """Cria o tipo SQLAlchemy Enum mapeado para um ENUM nativo do Postgres."""
     return SAEnum(
         py_enum,
         name=name,
         native_enum=True,
-        create_type=False,
+        create_type=False,  # os TYPEs são criados pelas migrations do Alembic
         values_callable=lambda e: [m.value for m in e],
     )
 
 
 class StatusGrupo(str, enum.Enum):
-    em_andamento = "em_andamento"   # onda atual (alunos hoje alocados no local)
-    previsto = "previsto"           # onda futura projetada a partir da fila
+    em_andamento = "em_andamento"
+    previsto = "previsto"
 
 
-# Instâncias compartilhadas (um objeto por TYPE do Postgres).
 turno_enum = pg_enum(Turno, "turno_tipo")
 dia_semana_enum = pg_enum(DiaSemana, "dia_semana_tipo")
 fase_area_enum = pg_enum(FaseArea, "fase_area")
@@ -148,7 +129,6 @@ tipo_atividade_enum = pg_enum(TipoAtividade, "tipo_atividade")
 situacao_historico_enum = pg_enum(SituacaoHistorico, "situacao_historico")
 perfil_usuario_enum = pg_enum(PerfilUsuario, "perfil_usuario")
 
-# Ordem de criação dos TYPES na migration inicial (nome_do_tipo, [valores]).
 ALL_PG_ENUMS: list[tuple[str, list[str]]] = [
     ("turno_tipo", [m.value for m in Turno]),
     ("dia_semana_tipo", [m.value for m in DiaSemana]),

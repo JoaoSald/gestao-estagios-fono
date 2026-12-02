@@ -1,13 +1,4 @@
-"""Ações de operação sobre a escala (§8.5) e Remanejar (§7.3) — SÓ COORDENAÇÃO.
-
-Nenhuma geração aqui: gerar é no bootstrap; o Remanejar aplica o reajuste PONTUAL das
-pendências de infraestrutura (revisar impacto → aplicar só o afetado), nunca regera o
-ciclo. Espelha estagios.js.
-
-A *visualização* das 3 abas mora em `consulta.py` (leitura, sem gate de coordenação) e
-reaproveita daqui `_ctx_conteudo`/`_cal_campo` — a montagem do contexto continua tendo
-uma única versão.
-"""
+"""Ações de operação sobre a escala (§8.5) e Remanejar (§7.3) — SÓ COORDENAÇÃO."""
 from __future__ import annotations
 
 import json
@@ -54,7 +45,6 @@ def _ctx_conteudo(db: Session, vista: str, local: str | None, area: str | None,
         ctx["por_aluno"] = dados["linhas"]
         ctx["totais_fase"] = dados["totais"]
     elif vista == "grupos":
-        # area=None → dados_grupos pré-seleciona a 1ª área (item 9); "todas" mostra tudo.
         ctx["grupos"] = ed.dados_grupos(db, ciclo, area)
     else:
         campo = ed.dados_por_campo(db, ciclo, int(local) if local else None)
@@ -65,8 +55,7 @@ def _ctx_conteudo(db: Session, vista: str, local: str | None, area: str | None,
 
 
 def ctx_remanejar(db: Session, ciclo) -> dict:
-    """Contexto do Remanejar (§7.3): lista de pendências (fila) + PREVIEW do impacto
-    (dry-run `simular_impacto`, sem persistir). Usado no modal e na página."""
+    """Contexto do Remanejar (§7.3)"""
     from sqlalchemy import select
     from app.models.operacao import FilaRemanejo
     from app.services.motor import eventos_ciclo
@@ -89,13 +78,12 @@ def remanejar_aplicar(request: Request, db: Session = Depends(get_db)):
     from fastapi import Response
     from app.services.motor import eventos_ciclo
     ciclo = common.exigir_ciclo_ativo(db)
-    eventos_ciclo.aplicar_pendencias(db, ciclo)  # PONTUAL — não regera o ciclo (§7.3)
+    eventos_ciclo.aplicar_pendencias(db, ciclo)
     resp = Response(status_code=204)
     resp.headers["HX-Redirect"] = "/ui/estagios"
     return resp
 
 
-# ============================ Ações manuais (§9): mover / remover / adicionar ============================
 def _conteudo_ok(request: Request, db: Session, vista: str, local, area, msg: str):
     """Re-renderiza o conteúdo da aba + fecha o modal + toast de sucesso."""
     resp = templates.TemplateResponse(request, "partials/estagios_conteudo.html",

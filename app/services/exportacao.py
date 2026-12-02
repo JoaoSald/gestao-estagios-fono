@@ -1,12 +1,4 @@
-"""Exportação da escala: planilha (.xlsx) dos grupos e calendário (.ics) do aluno.
-
-Reaproveita os builders de contexto da UI (nenhuma lógica de escala nova aqui):
-- Grupos → `estagios_dados.dados_grupos` (áreas → locais → ondas → membros + sem vaga).
-- Calendário do aluno → sessões (prevista/cumprida) de cada alocação ativa.
-
-Sem gate de perfil por enquanto (FASE 6): qualquer sessão pode baixar. O `.ics` usa
-só a biblioteca padrão — cada sessão vira um VEVENT importável no Google Agenda etc.
-"""
+"""Exportação da escala: planilha (.xlsx) dos grupos e calendário (.ics) do aluno."""
 from __future__ import annotations
 
 import re
@@ -26,7 +18,6 @@ from app.routers.ui import estagios_dados as ed
 from app.services import aluno as aluno_service
 
 
-# ------------------------------- utilidades -------------------------------
 def slug(texto: str) -> str:
     """Nome de arquivo seguro (sem acento/espaço): 'João Silva' → 'joao_silva'."""
     base = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode()
@@ -34,7 +25,6 @@ def slug(texto: str) -> str:
     return base or "export"
 
 
-# ------------------------------- Excel dos grupos -------------------------------
 _CABECALHO = [
     "Área", "Local", "Unidade", "Dia", "Turno", "Horário", "Grupo",
     "Início", "Fim", "Capacidade", "Ocupação", "Aluno", "Ordenamento",
@@ -77,7 +67,6 @@ def grupos_xlsx(db: Session, ciclo: Ciclo) -> bytes:
                             for r in range(1, ws.max_row + 1)]
             ws.column_dimensions[get_column_letter(i)].width = min(max(comprimentos + [10]) + 2, 45)
 
-    # Aba principal: uma linha por membro.
     ws = wb.active
     ws.title = "Grupos"
     _cabecalho(ws, _CABECALHO)
@@ -85,7 +74,7 @@ def grupos_xlsx(db: Session, ciclo: Ciclo) -> bytes:
         for l in area["locais"]:
             horario = f"{_hhmm(l['hora_inicio'])}–{_hhmm(l['hora_fim'])}" if l["hora_inicio"] else ""
             for g in l["ondas"]:
-                membros = g["membros"] or [None]  # grupo vazio ainda vira 1 linha (sem aluno)
+                membros = g["membros"] or [None]
                 for m in membros:
                     ws.append([
                         area["nome"], l["campo"], l["unidade"] or "", l["dia"], l["turno"], horario,
@@ -98,7 +87,6 @@ def grupos_xlsx(db: Session, ciclo: Ciclo) -> bytes:
                     ])
     _largura(ws, _CABECALHO)
 
-    # Aba secundária: alunos matriculados sem vaga no ciclo.
     ws2 = wb.create_sheet("Sem vaga")
     cols2 = ["Área", "Aluno", "Ordenamento", "Motivo"]
     _cabecalho(ws2, cols2)
@@ -112,14 +100,12 @@ def grupos_xlsx(db: Session, ciclo: Ciclo) -> bytes:
     return buf.getvalue()
 
 
-# ------------------------------- Sessões do aluno (fonte comum p/ .ics e PDF) -------------------------------
 _DIAS_SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 
 
 def _sessoes_aluno(db: Session, aluno_id: int) -> tuple[Aluno, list[dict]]:
-    """Todas as sessões (prevista/cumprida) do aluno no ciclo, ordenadas por data/hora.
-    Fonte única para o .ics e o PDF do calendário."""
-    aluno = aluno_service.obter_model(db, aluno_id)  # 404 se não existir
+    """Todas as sessões (prevista/cumprida) do aluno no ciclo, ordenadas por data/hora."""
+    aluno = aluno_service.obter_model(db, aluno_id)
     alocs = db.scalars(select(Alocacao).where(
         Alocacao.aluno_id == aluno_id,
         Alocacao.status != StatusAlocacao.cancelada)).all()
@@ -149,7 +135,6 @@ def _sessoes_aluno(db: Session, aluno_id: int) -> tuple[Aluno, list[dict]]:
     return aluno, itens
 
 
-# ------------------------------- Calendário do aluno (.ics) -------------------------------
 def _escape_ics(texto: str) -> str:
     """Escapa caracteres especiais do iCalendar (RFC 5545 §3.3.11)."""
     return (texto.replace("\\", "\\\\").replace(";", "\\;")
@@ -164,7 +149,7 @@ def _fold(linha: str) -> str:
     for ch in linha:
         if len((atual + ch).encode("utf-8")) > 75:
             partes.append(atual)
-            atual = " " + ch  # continuação começa com espaço
+            atual = " " + ch
         else:
             atual += ch
     partes.append(atual)
@@ -172,9 +157,8 @@ def _fold(linha: str) -> str:
 
 
 def calendario_aluno_ics(db: Session, aluno_id: int) -> tuple[str, str]:
-    """Devolve (nome_arquivo, conteúdo_ics) com todas as sessões (prevista/cumprida)
-    de todas as áreas do aluno no ciclo. Cada sessão = um VEVENT."""
-    aluno, itens = _sessoes_aluno(db, aluno_id)  # 404 se não existir
+    """Devolve (nome_arquivo, conteúdo_ics) com todas as sessões (prevista/cumprida) de todas as áreas do aluno no ciclo. Cada sessão = um VEVENT."""
+    aluno, itens = _sessoes_aluno(db, aluno_id)
     agora = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
     linhas = [
@@ -193,7 +177,7 @@ def calendario_aluno_ics(db: Session, aluno_id: int) -> tuple[str, str]:
         if ini and fim:
             linhas.append(f"DTSTART:{it['data'].strftime('%Y%m%d')}T{ini.strftime('%H%M%S')}")
             linhas.append(f"DTEND:{it['data'].strftime('%Y%m%d')}T{fim.strftime('%H%M%S')}")
-        else:  # sem horário → evento de dia inteiro
+        else:
             linhas.append(f"DTSTART;VALUE=DATE:{it['data'].strftime('%Y%m%d')}")
         linhas.append(_fold(f"SUMMARY:{_escape_ics(it['area_nome'] + sufixo)}"))
         if it["local_txt"]:
@@ -207,7 +191,6 @@ def calendario_aluno_ics(db: Session, aluno_id: int) -> tuple[str, str]:
     return nome, conteudo
 
 
-# ------------------------------- PDF (reportlab) -------------------------------
 def _cor(hex_str: str | None):
     """'#rrggbb' → reportlab Color; cinza como fallback."""
     from reportlab.lib.colors import HexColor
@@ -306,18 +289,7 @@ def grupos_pdf(db: Session, ciclo: Ciclo) -> bytes:
 
 
 def montagem_pdf(db: Session, ciclo: Ciclo) -> bytes:
-    """PDF da GRADE DAS ONDAS por área — o mesmo board do passo Montagem, em papel.
-
-    Serve para a comissão levar o molde para a reunião (é ali que se decide quem é
-    prioridade) e para conferir a grade antes de gerar. É o molde, não a escala: sai antes
-    de Gerar, mostrando cada grupo com data de início/fim, ocupação e quem já foi PINADO à
-    mão — grupo vazio aparece como vazio, que é a informação útil na montagem.
-
-    Reusa `montar_montagem`, o mesmo builder que desenha a tela, para o papel não poder
-    divergir do que a comissão viu. Isso inclui `montagem.materializar` — que grava, mas é
-    idempotente e preserva os pins, e na prática já rodou no render do passo; o download não
-    cria nem apaga montagem nenhuma.
-    """
+    """PDF da GRADE DAS ONDAS por área — o mesmo board do passo Montagem, em papel."""
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.units import cm
     from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table
@@ -332,15 +304,12 @@ def montagem_pdf(db: Session, ciclo: Ciclo) -> bytes:
                   f"gerado em {date.today().strftime('%d/%m/%Y')}", ss["Sub"]),
     ]
 
-    # Banco de prioridade: quem ainda não foi colocado à mão. Está no topo da tela e é o
-    # que a reunião discute, então vai no topo do papel também.
     banco = ctx.get("banco") or []
     if banco:
         nomes = " · ".join(f"{a['nome']} ({a['ch_semanal']}h/sem)" for a in banco)
         story.append(Paragraph(f"<b>Banco de prioridade ({len(banco)}):</b> {nomes}", ss["Cel"]))
         story.append(Spacer(1, 8))
 
-    # As mesmas duas seções da tela (mini-ciclo do 7º × 9º/10º), na mesma ordem.
     secoes = [("7", "7º semestre — mini-ciclo (Audiologia I)"),
               ("9_10", "9º/10º semestre — demais estágios")]
     areas_todas = ctx.get("montagem_areas") or []
@@ -375,8 +344,6 @@ def montagem_pdf(db: Session, ciclo: Ciclo) -> bytes:
                           repeatRows=1)
                 t.setStyle(_estilo_tabela(cor))
                 bloco += [Paragraph(cab, ss["Cel"]), t, Spacer(1, 6)]
-            # KeepTogether por ÁREA: o cabeçalho da área quebrando sozinho no fim da página
-            # deixava a grade órfã do nome dela — em papel isso é ilegível.
             story.append(KeepTogether(bloco))
 
     buf = BytesIO()
@@ -405,7 +372,6 @@ def calendario_aluno_pdf(db: Session, aluno_id: int) -> tuple[str, bytes]:
                   f"gerado em {date.today().strftime('%d/%m/%Y')}", ss["Sub"]),
     ]
 
-    # Progresso por área.
     if resumo:
         story.append(Paragraph("Progresso por área", ss["Area"]))
         linhas = [["Área", "Encontros", "%", "Situação"]]
@@ -417,7 +383,6 @@ def calendario_aluno_pdf(db: Session, aluno_id: int) -> tuple[str, bytes]:
         story.append(t)
         story.append(Spacer(1, 10))
 
-    # Encontros por data.
     story.append(Paragraph("Encontros", ss["Area"]))
     if itens:
         linhas = [["Data", "Dia", "Horário", "Área", "Local", "Situação"]]

@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 from app.schemas.common import ORMModel
 
 
-# --- Geração ---
 class AguardandoOut(ORMModel):
     aluno_id: int
     area_id: int
@@ -29,7 +28,6 @@ class RelatorioGeracao(ORMModel):
     avisos: list[str]
 
 
-# --- Grupos (caixas) ---
 class MembroOut(BaseModel):
     aluno_id: int
     nome: str
@@ -52,7 +50,6 @@ class GrupoOut(BaseModel):
     membros: list[MembroOut]
 
 
-# --- Escala do aluno ---
 class SessaoOut(ORMModel):
     id: int
     data: date
@@ -90,7 +87,6 @@ class EncontrosOut(BaseModel):
     feitos: int
 
 
-# --- Ajuste manual / montagem ---
 class AjusteResultado(BaseModel):
     ok: bool
     motivos: list[str] = Field(default_factory=list)
@@ -110,7 +106,6 @@ class CHSemanalOut(BaseModel):
     ch_semanal: float
 
 
-# --- Corpos de requisição ---
 class DeltaBody(BaseModel):
     delta: int
 

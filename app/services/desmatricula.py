@@ -1,10 +1,4 @@
-"""Desmatrícula / interrupção de estágio (§8.2) — espelha `desmatricular` (state.js:728).
-
-Interromper ≠ excluir aluno: preserva o histórico (a matrícula vira `interrompida`, não é
-apagada). Modelo grade-primeiro (§8.2): a vaga liberada **não gera gatilho de remanejo** e
-NÃO promove ninguém automaticamente — o grupo segue desfalcado. Aqui só marcamos a
-interrupção e registramos no log (sem pendência de remanejo).
-"""
+"""Desmatrícula / interrupção de estágio (§8.2) — espelha `desmatricular` (state.js:728)."""
 from __future__ import annotations
 
 from datetime import date
@@ -33,19 +27,17 @@ def desmatricular_area(
         raise NaoEncontrado("Matrícula em andamento não encontrada para esta área.")
 
     hoje = date.today()
-    # 1. Marca interrompida (não apaga) — guarda motivo/data, zera previsão.
     matricula.status = StatusMatricula.interrompida
     matricula.motivo_interrupcao = motivo
     matricula.data_interrupcao = hoje
     matricula.data_conclusao_prevista = None
 
-    # 2. Cancela alocações ativas e sessões FUTURAS (cumpridas ficam como registro).
     alocacoes = db.scalars(select(Alocacao).where(
         Alocacao.matricula_id == matricula.id,
         Alocacao.status == StatusAlocacao.ativa,
     )).all()
     for aloc in alocacoes:
-        aloc.status = StatusAlocacao.cancelada  # 3. libera a vaga
+        aloc.status = StatusAlocacao.cancelada
         sessoes = db.scalars(select(Sessao).where(
             Sessao.alocacao_id == aloc.id,
             Sessao.status == StatusSessao.prevista,
@@ -54,7 +46,6 @@ def desmatricular_area(
         for s in sessoes:
             s.status = StatusSessao.cancelada
 
-    # 4. Só registra no log — vaga aberta não é gatilho (§8.2), sem promoção automática.
     area = db.get(Area, area_id)
     common.registrar_atividade(
         db, aluno.ciclo,

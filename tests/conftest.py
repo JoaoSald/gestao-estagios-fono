@@ -1,17 +1,14 @@
-"""Fixtures de teste.
-
-Cada teste roda dentro de UMA transação externa que é revertida no teardown
-(`join_transaction_mode="create_savepoint"`): os `commit()` dos services viram
-releases de savepoint, então NADA é persistido no banco real `estagios_fono`.
-Os catálogos e o ciclo do seed ficam legíveis (foram commitados antes).
-
-O ciclo do seed nasce `encerrado` (é o estado inicial de deploy: nada ativo, ele só
-existe para pendurar os locais e servir de fonte do clone — ver docs/seed_v2.sql), mas
-a suíte pressupõe um ciclo OPERÁVEL. Por isso `db_session` o normaliza para
-`em_andamento` dentro da transação revertida; quem precisa de outro status o define no
-próprio teste (`cic.status = StatusCiclo.rascunho`), como já era o padrão.
-"""
+"""Fixtures de teste."""
 from __future__ import annotations
+
+import os
+
+# Precisa vir antes de importar `app`: a suíte exercita todos os perfis.
+os.environ["PERFIS_PERMITIDOS"] = "administrador,coordenacao,docente,aluno"
+os.environ["MAX_USUARIOS_ATIVOS"] = "0"
+os.environ["APP_ENV"] = "dev"
+os.environ.setdefault("LOG_FORMATO", "texto")
+os.environ.setdefault("LOG_LEVEL", "WARNING")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,23 +68,15 @@ def cliente_anonimo(_app_na_transacao):
 
 @pytest.fixture
 def novo_cliente(_app_na_transacao, db_session):
-    """Fábrica de clientes autenticados. Cada perfil ganha um TestClient PRÓPRIO: um teste
-    que compara dois perfis (ex.: a mesma tela com e sem as ações) precisa dos dois
-    cookies vivos ao mesmo tempo, e cookie é estado do cliente."""
+    """Fábrica de clientes autenticados."""
     def _fazer(perfil: PerfilUsuario) -> TestClient:
         return autenticar(TestClient(_app_na_transacao), db_session, perfil)
 
     return _fazer
 
 
-# ============================ Sessão (FASE 6) ============================
 def autenticar(cliente: TestClient, db_session: Session, perfil: PerfilUsuario) -> TestClient:
-    """Põe no cliente o cookie de sessão de um usuário do perfil pedido.
-
-    O token é assinado direto (`criar_token`), sem passar pelo formulário de login: o que
-    cada teste quer exercitar é a AUTORIZAÇÃO da rota, não o login — e na FASE B o caminho
-    normal passa a ser o SSO institucional, que não teria como ser encenado aqui.
-    """
+    """Põe no cliente o cookie de sessão de um usuário do perfil pedido."""
     u = factories.usuario(db_session, perfil)
     cliente.cookies.set(COOKIE_SESSAO, criar_token(usuario_service.sessao_de(u)))
     return cliente
@@ -95,12 +84,7 @@ def autenticar(cliente: TestClient, db_session: Session, perfil: PerfilUsuario) 
 
 @pytest.fixture
 def client(novo_cliente):
-    """Cliente PADRÃO da suíte: coordenação.
-
-    Quem opera o sistema é a comissão, e é o que a suíte inteira exercita (cadastros,
-    geração, ajustes). Sessão anônima é o caso especial e tem fixture própria — assim
-    nenhum teste de comportamento precisa falar de login.
-    """
+    """Cliente PADRÃO da suíte: coordenação."""
     return novo_cliente(PerfilUsuario.coordenacao)
 
 

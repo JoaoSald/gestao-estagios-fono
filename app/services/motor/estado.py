@@ -1,23 +1,16 @@
-"""Ponte entre a escala PERSISTIDA (grupos/alocações) e as `Caixa` em memória.
-
-O ajuste manual (§5), a montagem (§5) e os eventos de meio de ciclo (§7/§8) operam sobre
-o que já está no banco. Este módulo reconstrói as `Caixa` a partir dos `grupos` (datas
-re-derivadas do molde — grade-primeiro) para reaproveitar as 4 restrições duras, e provê
-o "sentar"/"levantar" um aluno numa caixa (alocação + sessões + membro do grupo).
-"""
+"""Ponte entre a escala PERSISTIDA (grupos/alocações) e as `Caixa` em memória."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.aluno import Matricula
 from app.models.ciclo import Ciclo
-from app.models.enums import StatusAlocacao, StatusMatricula, StatusSessao
-from app.models.escala import Alocacao, Grupo, GrupoAluno, Sessao
+from app.models.enums import StatusAlocacao, StatusMatricula
+from app.models.escala import Alocacao, Grupo, GrupoAluno
 from app.models.local import Local
 from app.services.motor import molde
 from app.services.motor.calendario import ContextoCalendario, horas_sessao, ocorrencias_dia
@@ -27,8 +20,8 @@ from app.services.motor.molde import Caixa
 @dataclass
 class MoldeVivo:
     """Caixas persistidas indexadas por grupo_id, + os próprios Grupo (para escrever)."""
-    caixas: dict[int, Caixa]         # grupo_id -> Caixa
-    grupos: dict[int, Grupo]         # grupo_id -> Grupo
+    caixas: dict[int, Caixa]
+    grupos: dict[int, Grupo]
 
     def por_area(self, area_id: int) -> list[tuple[int, Caixa]]:
         return [(gid, cx) for gid, cx in self.caixas.items() if cx.area_id == area_id]
@@ -50,27 +43,32 @@ def carregar_molde_vivo(db: Session, ciclo: Ciclo, ctx: ContextoCalendario) -> M
     grupos = db.scalars(select(Grupo).where(Grupo.ciclo_id == ciclo.id)).all()
     locais = {l.id: l for l in molde.locais_ativos(db, ciclo)}
 
-    # Datas reais re-derivadas do molde (grade-primeiro), indexadas por (local, onda).
     datas_por: dict[tuple[int, int], Caixa] = {}
-    for lid, local in locais.items():
-        for cx in molde.caixas_do_local(local, ciclo, ctx):
-            datas_por[(lid, cx.onda)] = cx
+    familias: dict[int, list[Local]] = {}
+    for local, fam in molde.unidades(list(locais.values())):
+        if fam:
+            familias[local.id] = fam
+        for cx in molde.caixas_do_local(local, ciclo, ctx, fam):
+            datas_por[(local.id, cx.onda)] = cx
 
     caixas: dict[int, Caixa] = {}
     mapa_grupos: dict[int, Grupo] = {}
     for g in grupos:
         local = locais.get(g.local_id) or db.get(Local, g.local_id)
         base = datas_por.get((g.local_id, g.onda))
+        fam = familias.get(g.local_id, [])
         if base is not None:
-            datas, horas = base.datas, base.horas
+            datas, horas, fam = base.datas, base.horas, list(base.familia)
         else:
-            datas = [d for d in ocorrencias_dia(local.dia_semana, g.data_inicio, g.data_fim)
-                     if not ctx.data_bloqueada(d, local)]
-            horas = horas_sessao(local)
+            dias = fam or [local]
+            datas = sorted(d for m in dias
+                           for d in ocorrencias_dia(m.dia_semana, g.data_inicio, g.data_fim)
+                           if not ctx.data_bloqueada(d, m))
+            horas = sum(horas_sessao(m) for m in dias)
         cx = Caixa(
             local=local, area_id=g.area_id, onda=g.onda, datas=datas,
             data_inicio=g.data_inicio, data_fim=g.data_fim,
-            capacidade=local.capacidade, horas=horas,
+            capacidade=local.capacidade, horas=horas, familia=tuple(fam),
         )
         for m in g.membros:
             cx.ocupantes.append(m.aluno_id)
@@ -100,14 +98,8 @@ def sentar(
     )
     db.add(aloc)
     db.flush()
-    horas = Decimal(str(round(caixa.horas, 2)))
-    for d in caixa.datas:
-        db.add(Sessao(
-            alocacao_id=aloc.id, data=d,
-            hora_inicio=caixa.local.hora_inicio, hora_fim=caixa.local.hora_fim,
-            horas=horas,
-            status=StatusSessao.cumprida if d < hoje else StatusSessao.prevista,
-        ))
+    from app.services.motor.persistencia import _gravar_sessoes
+    _gravar_sessoes(db, aloc.id, caixa, hoje)
     db.add(GrupoAluno(grupo_id=grupo_id, aluno_id=aluno_id, fixado=fixado))
     m = db.get(Matricula, matricula_id)
     if m is not None:
@@ -123,7 +115,7 @@ def levantar(db: Session, aluno_id: int, local_id: int, grupo_id: int) -> None:
         Alocacao.aluno_id == aluno_id, Alocacao.local_id == local_id
     )).all()
     for a in alocs:
-        db.delete(a)  # cascade sessoes
+        db.delete(a)
     ga = db.scalars(select(GrupoAluno).where(
         GrupoAluno.grupo_id == grupo_id, GrupoAluno.aluno_id == aluno_id
     )).first()

@@ -1,11 +1,22 @@
 {% import "_macros.html" as ui %}
-{# Tabela CRUD reutilizável (página de cadastro E passos do bootstrap). Espera:
-   recurso, colunas, itens, del_acao, novo_label. #}
 <div style="display:flex;justify-content:flex-end;margin-bottom:.6rem">
   <button class="btn btn-primary btn-sm" hx-get="/ui/{{ recurso }}/form" hx-target="#modal-root" hx-swap="innerHTML">
     {{ ui.icon('plus') }} {{ novo_label }}</button>
 </div>
+{% if inativos_n is defined %}
+<div class="tabela-filtros">
+  {{ ui.search_box('/ui/' ~ recurso ~ '/linhas', '#tbody-' ~ recurso, 'Buscar…', include='[data-filtro-inativos]') }}
+  {% if inativos_n or mostrar_inativos %}
+  <label class="check {{ 'on' if mostrar_inativos else '' }}" style="margin:0;padding:.35rem .6rem;white-space:nowrap">
+    <input type="checkbox" name="inativos" value="1" data-filtro-inativos {% if mostrar_inativos %}checked{% endif %}
+           hx-get="/ui/{{ recurso }}/linhas" hx-trigger="change" hx-target="#tbody-{{ recurso }}" hx-swap="innerHTML"
+           hx-include="closest .tabela-filtros">
+    <span>Mostrar desativados ({{ inativos_n }})</span></label>
+  {% endif %}
+</div>
+{% else %}
 {{ ui.search_box('/ui/' ~ recurso ~ '/linhas', '#tbody-' ~ recurso, 'Buscar…') }}
+{% endif %}
 <div class="tbl-wrap scroll-x scroll-y" style="margin-top:.6rem;max-height:46vh">
   <table class="tbl">
     <thead><tr>{% for c in colunas %}<th>{{ c }}</th>{% endfor %}<th></th></tr></thead>

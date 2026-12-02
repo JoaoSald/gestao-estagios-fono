@@ -1,0 +1,30 @@
+# Tudo que NÃO vai para a imagem (Nota Técnica 02/2026, item 7.3.3: sem credenciais nem
+# dados sensíveis na imagem). O Dockerfile copia só: app/, alembic/, alembic.ini, scripts/.
+.env
+.env.*
+!.env.example
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.git
+.gitignore
+.claude
+tests
+docs
+prints
+*.zip
+*.docx
+*.xlsx
+*.csv
+*.sql
+*.dump
+contas*.txt
+teste*.txt
+dados_*
+.DS_Store
+.vscode
+.idea
+docker/compose.local.yml
+requirements-dev.*

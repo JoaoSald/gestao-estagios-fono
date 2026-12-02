@@ -1,8 +1,4 @@
-"""Orquestrador do motor (§4–§6) — `gerar_escala`.
-
-Roda o pipeline grade-primeiro e persiste a sugestão de escala. Determinístico dado o
-molde; a fila (`ordenamento`) e os pins decidem o conteúdo.
-"""
+"""Orquestrador do motor (§4–§6) — `gerar_escala`."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -25,17 +21,15 @@ from app.services.ordenamento import reindex_por_prioridade
 @dataclass
 class Relatorio:
     total_alunos: int = 0
-    alocados: int = 0            # nº de (aluno, área) colocados numa caixa
-    alunos_ok: int = 0           # todas as áreas em_andamento colocadas
-    alunos_parcial: int = 0      # algumas colocadas
-    caixas: int = 0              # caixas do molde
+    alocados: int = 0
+    alunos_ok: int = 0
+    alunos_parcial: int = 0
+    caixas: int = 0
     caixas_ocupadas: int = 0
-    caixas_fracas: int = 0       # 0 < ocupantes < capacidade
-    em_risco: int = 0            # conclusões previstas após o fim do ciclo
+    caixas_fracas: int = 0
+    em_risco: int = 0
     aguardando: list[Aguardando] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
-    # Mesmo fato dos `avisos` de molde, em dado estruturado (área/campo/datas/sugestão),
-    # para a tela pintar por área e oferecer o ajuste de encontros.
     locais_perdidos: list[molde.LocalSemGrupo] = field(default_factory=list)
 
 
@@ -71,15 +65,10 @@ def gerar_escala(db: Session, ciclo: Ciclo | None = None) -> Relatorio:
     if ciclo.status == StatusCiclo.encerrado:
         raise Conflito("Ciclo encerrado — não é possível gerar a escala.")
 
-    # 0. Pins a preservar (§5 — rascunho manual) — capturar ANTES de qualquer wipe.
     pins = persistencia.capturar_pins(db, ciclo)
 
-    # 0.1 No bootstrap, desfaz conclusões derivadas de gerações anteriores ANTES de ler as
-    # matrículas — senão o aluno "concluído" pelo calendário sai do filtro `em_andamento`
-    # e desaparece da escala a cada Gerar de novo.
     encontros.reverter_conclusoes_de_rascunho(db, ciclo)
 
-    # 1. Ordem da fila (§6.3): derivada de prioridade + matrícula.
     reindex_por_prioridade(db, ciclo.id)
     db.flush()
 
@@ -90,7 +79,6 @@ def gerar_escala(db: Session, ciclo: Ciclo | None = None) -> Relatorio:
     bloqueados = _bloqueados_por_aluno(db, ciclo)
     ctx = calendario.carregar_contexto(db, ciclo)
 
-    # 2. Molde (Fase 1, §4) → pins (Fase 2, §5) → preenchimento + consolidação (Fase 3, §6).
     avisos: list[str] = []
     perdidos: list[molde.LocalSemGrupo] = []
     caixas = molde.materializar_molde(db, ciclo, ctx, avisos=avisos, perdidos=perdidos)
@@ -100,15 +88,10 @@ def gerar_escala(db: Session, ciclo: Ciclo | None = None) -> Relatorio:
     preenchimento.preencher(caixas, alunos, areas_por_aluno, bloqueados, compromissos, aguardando)
     consolidacao.consolidar(caixas, bloqueados, compromissos)
 
-    # 3. Persistir + conclusões.
     persistencia.persistir(db, ciclo, caixas, lambda a, ar: matricula_id.get((a, ar)))
-    # Conclusão é derivada de sessões CUMPRIDAS — só faz sentido com o ciclo em operação.
-    # Em rascunho nada aconteceu ainda, e marcar presença retroativa fecharia matrículas
-    # que a próxima geração deixaria de fora (§8.5 vale a partir do em_andamento).
     if ciclo.status == StatusCiclo.em_andamento:
         encontros.atualizar_conclusoes(db, ciclo)
 
-    # 4. Escala em dia: apaga o banner e a fila de remanejo; registra a atividade.
     ciclo.escala_desatualizada = False
     db.execute(delete(FilaRemanejo).where(FilaRemanejo.ciclo_id == ciclo.id))
     db.add(Atividade(

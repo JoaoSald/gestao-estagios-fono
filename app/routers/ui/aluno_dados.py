@@ -29,9 +29,6 @@ def montar_aluno(db: Session, aluno_id: int) -> dict:
     fim = ciclo.data_fim if ciclo else None
     fase = fase_do_aluno(aluno.semestre)
 
-    # "Áreas do currículo" = TODAS as áreas leaf da fase do aluno (matriculadas ou não),
-    # espelhando areasDaFase/progressoAluno do versao_2. As não-matriculadas aparecem como
-    # "não faz neste ciclo"; áreas compostas entram pelas sub-áreas (rótulo "Mãe · Sub").
     amap = {a.id: a for a in db.scalars(select(Area)).all()}
     fase5 = fase == fase.__class__._7
     leaf = [a for a in amap.values()
@@ -46,7 +43,7 @@ def montar_aluno(db: Session, aluno_id: int) -> dict:
     for area in leaf:
         mae_nome = amap[area.area_mae_id].nome if (area.area_mae_id and area.area_mae_id in amap) else None
         m = mat_por_area.get(area.id)
-        if m is None:  # aluno não cursa esta área neste ciclo
+        if m is None:
             areas_info.append({
                 "area_id": area.id, "area_nome": area.nome, "mae_nome": mae_nome,
                 "area_cor": area.cor or "#64748b", "estado": "a_iniciar",
@@ -125,7 +122,6 @@ def montar_encontros(db: Session, aluno_id: int, mes: str | None):
                 "kind": "sess", "label": ar.nome if ar else "", "cor": cor,
                 "esmaece": s.status.value != "cumprida"})
 
-    # eventos bloqueantes como cal-ev
     if ciclo:
         for e in db.scalars(select(Evento).where(Evento.ciclo_id == ciclo.id, Evento.bloqueia_estagio.is_(True))).all():
             d = e.data_inicio

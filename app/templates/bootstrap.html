@@ -1,7 +1,5 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
-{# A ordem e os rótulos vêm de `app/core/passos.py` (fonte única). O template ramifica
-   pela CHAVE do passo (`chave`), nunca pelo número — reordenar é mexer só naquela lista. #}
 {% set PASSOS = passos %}
 {% block body %}
 <div class="content" style="max-width:980px;margin:0 auto;padding:1.2rem">
@@ -14,7 +12,7 @@
     </div>
     <div style="display:flex;gap:.5rem;align-items:center">
       <button class="icon-btn" id="btn-tema" title="Alternar tema">{{ ui.icon('sun') }}</button>
-      <a class="btn btn-ghost btn-sm" href="/logout">{{ ui.icon('logout') }} Sair</a>
+      <form method="post" action="/logout" class="form-sair"><button type="submit" class="btn btn-ghost btn-sm">{{ ui.icon('logout') }} Sair</button></form>
     </div>
   </div>
 
@@ -92,7 +90,6 @@
       <div id="revisao-wrap">{% include 'partials/revisao.html' %}</div>
 
     {% else %}
-      {# passos de cadastro simples (docentes, preceptores, eventos, afastamentos) #}
       {% for t in tabelas %}
         <div class="card" style="margin-bottom:1rem"><div class="card-head"><div>
           <h3>{{ t.titulo }}</h3><div class="card-sub">{{ t.sub }}</div></div></div>
@@ -104,6 +101,7 @@
             {% endif %}
             {% set recurso = t.recurso %}{% set colunas = t.colunas %}{% set itens = t.itens %}
             {% set del_acao = t.del_acao %}{% set novo_label = t.novo_label %}
+            {% set inativos_n = t.inativos_n %}{% set mostrar_inativos = t.mostrar_inativos %}
             {% include 'partials/tabela_recurso.html' %}
           </div></div>
       {% endfor %}

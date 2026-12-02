@@ -67,7 +67,6 @@ def definir_restricoes(db: Session, aluno: Aluno, locais_bloqueados: list[int]) 
         if local is None or local.ciclo_id != ciclo_id:
             raise NaoEncontrado(f"Local {local_id} não encontrado neste ciclo.")
 
-    # Zera e regrava (idempotente).
     for r in list(aluno.restricoes_local):
         db.delete(r)
     db.flush()
@@ -88,7 +87,7 @@ def criar(db: Session, dados: AlunoCreate) -> Aluno:
         email=dados.email or _email_default(dados.matricula),
         semestre=dados.semestre,
         prioridade=dados.prioridade,
-        ordenamento=10_000,  # temporário; reindex_por_prioridade define o valor real
+        ordenamento=10_000,
     )
     db.add(aluno)
     db.flush()
@@ -96,7 +95,6 @@ def criar(db: Session, dados: AlunoCreate) -> Aluno:
     matricula_service.sincronizar(db, aluno, dados.matriculas)
     definir_restricoes(db, aluno, dados.locais_bloqueados)
     reindex_por_prioridade(db, ciclo.id)
-    # Aluno novo em operação → §8.1 (entra em caixa futura via Remanejar).
     common.registrar_pendencia_infra(db, ciclo, f"Aluno {aluno.nome} cadastrado — alocação pendente.")
     common.commit(db, "Não foi possível cadastrar o aluno.")
     db.refresh(aluno)
@@ -108,7 +106,6 @@ def atualizar(db: Session, aluno_id: int, dados: AlunoUpdate) -> Aluno:
     campos = dados.model_dump(exclude_unset=True)
     if "matricula" in campos:
         _validar_matricula_unica(db, aluno.ciclo_id, campos["matricula"], ignora_id=aluno_id)
-        # Mantém o e-mail derivado coerente se ele seguia o padrão e não foi trocado à mão.
         if not campos.get("email") and aluno.email == _email_default(aluno.matricula):
             aluno.email = _email_default(campos["matricula"])
 
@@ -128,8 +125,7 @@ def atualizar(db: Session, aluno_id: int, dados: AlunoUpdate) -> Aluno:
 def sincronizar_matriculas(db: Session, aluno_id: int, itens: list) -> list[str]:
     aluno = obter_model(db, aluno_id)
     avisos = matricula_service.sincronizar(db, aluno, itens)
-    validar_cobertura_local(db, aluno)  # nova área pode não ter local liberado
-    # Troca/nova área em operação → §8.1/§8.6 (entra em caixa futura via Remanejar).
+    validar_cobertura_local(db, aluno)
     common.registrar_pendencia_infra(db, aluno.ciclo, f"Matrículas de {aluno.nome} alteradas.")
     common.commit(db, "Não foi possível salvar as matrículas.")
     return avisos
@@ -146,18 +142,15 @@ def remover(db: Session, aluno_id: int) -> None:
     aluno = obter_model(db, aluno_id)
     ciclo = aluno.ciclo
     nome = aluno.nome
-    # Cascata: matrículas e restrições do aluno.
     for m in list(aluno.matriculas):
         db.delete(m)
-    db.delete(aluno)  # restricoes_local via cascade="all, delete-orphan"
+    db.delete(aluno)
     db.flush()
     reindexar_ordenamento(db, ciclo.id)
-    # Vaga aberta não é gatilho (§7.2) — só registra no log.
     common.registrar_atividade(db, ciclo, f"Aluno {nome} removido — vaga liberada.")
     common.commit(db, "Não foi possível remover o aluno.")
 
 
-# --- Read-model de estados derivados (§6.3) ---
 def _tem_alocacao_ativa(db: Session, matricula_id: int) -> bool:
     return db.scalars(select(Alocacao).where(
         Alocacao.matricula_id == matricula_id,
@@ -172,7 +165,6 @@ def _estado(m: Matricula, ciclo: Ciclo, tem_aloc: bool) -> str:
         return "interrompida"
     if m.status == StatusMatricula.incompleta:
         return "incompleta"
-    # em_andamento
     if not tem_aloc:
         return "aguardando"
     if m.data_conclusao_prevista and m.data_conclusao_prevista > ciclo.data_fim:
@@ -201,7 +193,6 @@ def detalhe(db: Session, aluno_id: int) -> AlunoDetalhe:
             data_conclusao_prevista=m.data_conclusao_prevista,
         ))
 
-    # a_iniciar: áreas ofertadas da fase ainda sem matrícula.
     ofertadas = matricula_service.areas_ofertadas(db, fase)
     resumo["a_iniciar"] = sum(1 for a in ofertadas if a.id not in matriculadas_areas)
 

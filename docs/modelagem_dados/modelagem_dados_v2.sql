@@ -77,6 +77,9 @@ CREATE TABLE areas (
   -- Sub-área de uma composta: aponta para a área-mãe. Simples/mãe = NULL. A CH da
   -- mãe = soma das CHs das sub-áreas; matrícula e conclusão são POR SUB-ÁREA.
   area_mae_id    INT          REFERENCES areas(id),
+  -- Ofertada no ciclo vivo? false = fica no catálogo (histórico, matrícula concluída),
+  -- mas sai da oferta e não é herdada pelo próximo ciclo. Removida no bootstrap.
+  ativa          BOOLEAN      NOT NULL DEFAULT true,
   CONSTRAINT ck_area_carga CHECK (carga_exigida > 0)
 );
 -- No máximo UMA área pré-requisito (Audiologia I):
@@ -162,6 +165,7 @@ CREATE TABLE locais (
   numero_encontros  INT            NOT NULL,
   passagem_grupo    BOOLEAN        NOT NULL DEFAULT false,
   ativo             BOOLEAN        NOT NULL DEFAULT true,
+  intensivo_ancora_id INT          REFERENCES locais(id) ON DELETE SET NULL,
   CONSTRAINT ck_local_capacidade CHECK (capacidade > 0),
   CONSTRAINT ck_local_horas CHECK (hora_fim > hora_inicio),
   -- Preceptor de campo é FK POLIMÓRFICA (resolvida no app): preceptor_tipo diz
@@ -174,6 +178,7 @@ CREATE TABLE locais (
 COMMENT ON COLUMN locais.numero_encontros IS 'Nº de encontros do cenário = teto(carga_horaria / horas_sessao); TOTAL fixo do contador; o motor agenda exatamente esse nº de sessões.';
 COMMENT ON COLUMN locais.horas_sessao IS 'Horas REAIS de cada encontro (desconta almoço no integral). Base do numero_encontros e do teto de 30h/semana.';
 COMMENT ON COLUMN locais.passagem_grupo IS 'PASSAGEM DE GRUPO: true = último encontro de um grupo é o primeiro do próximo (1 dia de sobreposição). Na projeção de grupos, a onda seguinte começa no último dia da anterior; false = começa depois.';
+COMMENT ON COLUMN locais.intensivo_ancora_id IS 'GRUPO INTENSIVO: todos os dias da família (inclusive a âncora) apontam para o local-âncora; um grupo só faz todos esses dias na mesma semana. N é do grupo inteiro; dias podem ter horários diferentes. Grupos e alocações moram na âncora. Nulo = slot comum. Só muda no bootstrap.';
 COMMENT ON COLUMN locais.preceptor_tipo IS 'Tipo do preceptor de campo: externo (ref preceptores) | docente (ref docentes) | null (só o docente responde). FK polimórfica resolvida na aplicação.';
 COMMENT ON COLUMN locais.unidade IS 'Unidade concedente: SMS, Santa Casa (HSCL/HCSA), GHC, UFCSPA, Frei Pacífico, Rádio Guaíba…';
 COMMENT ON COLUMN locais.dia_semana IS 'Modelo SLOT: 1 local = 1 (campo+dia+turno). Um campo pode ter N slots — dias e/ou turnos diferentes, inclusive o MESMO dia em turnos distintos (ex.: segunda manhã + segunda tarde = 2 grupos) — que rodam em PARALELO. Cada slot tem seus proprios responsaveis: docente_id (obrigatorio) + preceptor (opcional). Criado no passo Areas e Locais; responsaveis definidos no passo Configuracoes de campo.';

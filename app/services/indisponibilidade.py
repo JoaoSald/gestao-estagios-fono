@@ -1,8 +1,4 @@
-"""Regras de Indisponibilidade de local — EXCLUSIVA da operação (nunca no bootstrap).
-
-Modelada como PERÍODO (reverte sozinha ao fim). Cadastrar em andamento dispara remanejo
-(só as sessões futuras daquele local no período voltam à fila).
-"""
+"""Regras de Indisponibilidade de local — EXCLUSIVA da operação (nunca no bootstrap)."""
 from __future__ import annotations
 
 from sqlalchemy import select
@@ -17,7 +13,7 @@ from app.services.local import obter as obter_local
 
 
 def listar(db: Session, local_id: int) -> list[IndisponibilidadeLocal]:
-    obter_local(db, local_id)  # 404 se local não existe
+    obter_local(db, local_id)
     return list(db.scalars(
         select(IndisponibilidadeLocal)
         .where(IndisponibilidadeLocal.local_id == local_id)

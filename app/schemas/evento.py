@@ -15,7 +15,6 @@ class EventoBase(BaseModel):
     origem: OrigemEvento = OrigemEvento.manual
     data_inicio: date
     data_fim: date | None = None
-    # 'Linguagem não bloqueia' vira atributo (sem hardcode): eventos com false não empurram sessões.
     bloqueia_estagio: bool = True
 
     @model_validator(mode="after")

@@ -1,9 +1,4 @@
 {% import "_macros.html" as ui %}
-{# ---- T4 · capacidade × demanda por área. Aparece no passo Alunos e na Revisão.
-     É a tabela que ANTECIPA a fila: saldo negativo = matrículas que vão sobrar, sabido
-     antes de gerar a escala. Conta matrículas em andamento (a mesma base do motor) e
-     vagas REAIS (grupos que fecham × alunos por grupo) — slot que não fecha grupo vale 0.
-     Contexto: `demanda` (lista de linhas). ---- #}
 {% if demanda %}
 {% set faltantes = demanda|selectattr('saldo', 'lt', 0)|list %}
 <div class="card" style="margin-top:1rem"><div class="card-head"><div>

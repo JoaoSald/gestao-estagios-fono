@@ -8,7 +8,6 @@ from app.schemas.common import ORMModel
 
 class PreceptorCreate(BaseModel):
     nome: str = Field(min_length=1)
-    # E-mail é a "conta" do preceptor externo → obrigatório (AR-1).
     email: str = Field(min_length=3)
     ativo: bool = True
 

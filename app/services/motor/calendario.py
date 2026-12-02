@@ -1,11 +1,4 @@
-"""Helpers de calendário do motor — a DATA é função só da infraestrutura (§1).
-
-Uma única fonte de datas viáveis: as ocorrências do dia-da-semana do slot dentro do
-ciclo, removendo (a) eventos que bloqueiam estágio, (b) indisponibilidades do local e
-(c) dias sem cobertura (docente E preceptor ambos afastados — §4/§8.3). Isso alimenta
-a materialização do molde (`molde.py`). Datas já vêm como `datetime.date` do banco —
-nada de `strptime` inline.
-"""
+"""Helpers de calendário do motor — a DATA é função só da infraestrutura (§1)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,7 +12,6 @@ from app.models.ciclo import Ciclo
 from app.models.local import IndisponibilidadeLocal, Local
 from app.models.enums import DiaSemana
 
-# DiaSemana → índice de date.weekday() (segunda=0 … domingo=6).
 IDX_DIA: dict[DiaSemana, int] = {
     DiaSemana.segunda: 0,
     DiaSemana.terca: 1,
@@ -34,7 +26,6 @@ IDX_DIA: dict[DiaSemana, int] = {
 def ocorrencias_dia(dia: DiaSemana, inicio: date, fim: date) -> list[date]:
     """Todas as datas daquele dia-da-semana em [inicio, fim] (inclusive)."""
     alvo = IDX_DIA[dia]
-    # Anda até a 1ª ocorrência do dia-da-semana alvo.
     delta = (alvo - inicio.weekday()) % 7
     cursor = inicio + timedelta(days=delta)
     datas: list[date] = []
@@ -63,11 +54,9 @@ class ContextoCalendario:
     afast_docente: dict[int, list[tuple[date, date]]] = field(default_factory=dict)
     afast_preceptor: dict[int, list[tuple[date, date]]] = field(default_factory=dict)
     indisp_local: dict[int, list[tuple[date, date]]] = field(default_factory=dict)
-    # Desligamento permanente (`ativo=False`) — sem cobertura a partir de sempre (§7.1/§8.3).
     docentes_inativos: set[int] = field(default_factory=set)
     preceptores_inativos: set[int] = field(default_factory=set)
 
-    # --- Cobertura (§4/§8.3) ---
     def _pessoa_afastada(self, index: dict[int, list[tuple[date, date]]], pid: int | None, d: date) -> bool:
         if pid is None:
             return False
@@ -82,8 +71,7 @@ class ContextoCalendario:
         return self._pessoa_afastada(self.afast_docente, docente_id, d)
 
     def preceptor_afastado_em(self, local: Local, d: date) -> bool:
-        """Preceptor polimórfico: 'docente' consulta docentes; 'externo', preceptores.
-        Considera desligamento permanente (`ativo=False`) e afastamento no período."""
+        """Preceptor polimórfico: 'docente' consulta docentes; 'externo', preceptores."""
         if local.preceptor_id is None:
             return False
         if local.preceptor_tipo == "docente":
@@ -109,7 +97,7 @@ class ContextoCalendario:
 
     def data_bloqueada(self, d: date, local: Local) -> bool:
         return (
-            not local.ativo                       # local desativado/inválido (§8.3)
+            not local.ativo
             or self.evento_bloqueia_em(d)
             or self.local_indisponivel_em(local.id, d)
             or self.local_sem_cobertura_em(local, d)
@@ -132,7 +120,6 @@ def carregar_contexto(db: Session, ciclo: Ciclo) -> ContextoCalendario:
     )).all():
         ctx.eventos_bloqueantes.append((ev.data_inicio, ev.data_fim))
 
-    # Afastamentos: XOR docente/preceptor. Considera os do ciclo e os globais (ciclo_id nulo).
     for af in db.scalars(select(Afastamento).where(
         (Afastamento.ciclo_id == ciclo.id) | (Afastamento.ciclo_id.is_(None))
     )).all():
@@ -147,7 +134,6 @@ def carregar_contexto(db: Session, ciclo: Ciclo) -> ContextoCalendario:
     )).all():
         ctx.indisp_local.setdefault(indi.local_id, []).append((indi.data_inicio, indi.data_fim))
 
-    # Desligamento permanente (§7.1/§8.3): docente/preceptor com `ativo=False`.
     from app.models.catalogo import Docente, Preceptor
     ctx.docentes_inativos = set(db.scalars(select(Docente.id).where(Docente.ativo.is_(False))).all())
     ctx.preceptores_inativos = set(db.scalars(select(Preceptor.id).where(Preceptor.ativo.is_(False))).all())

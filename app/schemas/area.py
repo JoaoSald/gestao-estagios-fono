@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field
 from app.models.enums import FaseArea
 from app.schemas.common import ORMModel
 
-# Cor #hex de 3 ou 6 dígitos (opcional).
 COR_REGEX = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
 
 
@@ -43,3 +42,4 @@ class AreaOut(ORMModel):
     pre_requisito: bool
     composta: bool
     area_mae_id: int | None
+    ativa: bool

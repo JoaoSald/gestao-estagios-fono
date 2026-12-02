@@ -21,7 +21,6 @@ class CicloCreate(BaseModel):
 
 
 class CicloEncerrar(BaseModel):
-    # Confirmação forte: digitar o ano do ciclo (evita encerramento acidental).
     ano: int
 
 
@@ -39,5 +38,5 @@ class CicloOut(ORMModel):
 class EstadoInicial(BaseModel):
     """Estado da aplicação — decide a tela inicial (welcome/bootstrap/painel)."""
 
-    estado: str          # 'nenhum' | 'rascunho' | 'em_andamento'
+    estado: str
     ciclo: CicloOut | None

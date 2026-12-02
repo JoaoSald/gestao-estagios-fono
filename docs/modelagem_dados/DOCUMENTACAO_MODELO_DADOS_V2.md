@@ -317,6 +317,7 @@ Este é o coração operacional: `locais` = a oferta; `alocacoes` = ONDE o aluno
 - `carga_horaria` — horas que o estágio nesse local cobre (consequência dos encontros × duração; informação secundária).
 - `passagem_grupo` — **passagem de grupo**: se `true`, o último encontro de um grupo é o primeiro do próximo (1 dia de sobreposição). Na projeção de grupos, a onda seguinte começa no último dia da anterior; se `false`, começa depois.
 - `ativo` — desativação sem apagar histórico.
+- `intensivo_ancora_id`: **grupo intensivo**, os dias de uma família (mesmo campo, dias distintos) apontam todos para o local-âncora (a âncora aponta para si mesma), e **um grupo só faz todos esses dias na mesma semana**, terminando mais cedo. `numero_encontros` vale para o grupo inteiro e os dias podem ter horários diferentes. Grupos e alocações moram na âncora; os outros dias só emprestam datas e horários. Nulo = slot comum. Só se liga/desliga no bootstrap. Regras em `REGRAS_MOTOR_ESCALA.md` §4.1.
 
 **6. Relacionamentos:**
 - `N:1` com `ciclos`, `areas` e `docentes` (docente **opcional** — ver AR-7).

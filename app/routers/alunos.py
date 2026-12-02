@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel
+from pydantic import Field, BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,7 +16,7 @@ from app.services import desmatricula as desmatricula_service
 
 
 class InterromperBody(BaseModel):
-    motivo: str | None = None
+    motivo: str | None = Field(default=None, max_length=120)
 
 router = APIRouter(prefix="/alunos", tags=["alunos"],
                    dependencies=[Depends(exigir_coordenacao)])
@@ -60,8 +60,7 @@ def salvar_restricoes(aluno_id: int, dados: RestricoesSync, db: Session = Depend
 
 @router.post("/{aluno_id}/interromper/{area_id}", response_model=MatriculaOut)
 def interromper(aluno_id: int, area_id: int, body: InterromperBody, db: Session = Depends(get_db)):
-    """Interrompe o estágio de uma área (§6.1): matrícula vira 'interrompida',
-    cancela alocação + sessões futuras, libera a vaga. Sem promoção automática."""
+    """Interrompe o estágio de uma área (§6.1)"""
     return desmatricula_service.desmatricular_area(db, aluno_id, area_id, body.motivo)
 
 

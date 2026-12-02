@@ -48,7 +48,6 @@ def desativar(local_id: int, db: Session = Depends(get_db)):
     return service.desativar(db, local_id)
 
 
-# --- Indisponibilidades do local (só na operação) ---
 @router.get("/{local_id}/indisponibilidades", response_model=list[IndisponibilidadeOut])
 def listar_indisponibilidades(local_id: int, db: Session = Depends(get_db)):
     return indisp_service.listar(db, local_id)

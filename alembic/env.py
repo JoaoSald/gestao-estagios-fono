@@ -5,14 +5,12 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 
-# Config da aplicação (.env) e todos os models registrados no metadata.
 from app.core.config import settings
 import app.models  # noqa: F401  (importa todas as tabelas)
 from app.core.database import Base
 
 config = context.config
 
-# Injeta a URL do banco vinda do .env (nada hardcoded no alembic.ini).
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 
 if config.config_file_name is not None:

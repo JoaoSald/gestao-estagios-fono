@@ -1,8 +1,4 @@
-"""Ciclo — espinha dorsal da orquestração (máquina de estados).
-
-Invariante de aplicação: no máximo UM ciclo em rascunho/em_andamento por vez
-(enforce no service layer, não no banco).
-"""
+"""Ciclo — espinha dorsal da orquestração (máquina de estados)."""
 from __future__ import annotations
 
 from datetime import date, datetime

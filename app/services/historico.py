@@ -1,8 +1,4 @@
-"""Snapshot denormalizado do ciclo no encerramento (§8 · FASE 8).
-
-O passado não muda: ao encerrar, grava um retrato por aluno em `historico` (áreas, carga,
-situação). Reusa a contagem de encontros do motor.
-"""
+"""Snapshot denormalizado do ciclo no encerramento (§8 · FASE 8)."""
 from __future__ import annotations
 
 from datetime import date, datetime

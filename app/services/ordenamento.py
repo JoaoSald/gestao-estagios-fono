@@ -1,10 +1,4 @@
-"""Derivação do `ordenamento` dos alunos (§6.3) — nunca é ordenação manual.
-
-`ordenamento` (menor = maior prioridade) é a fonte que fila/remanejo/motor consomem.
-As duas fases ('7' e '9_10') nunca disputam o mesmo local → numeração independente
-(1..k por fase). Espelha `reindexPorPrioridade` / `reindexarOrdenamento` do protótipo
-(state.js:1147 / :1005).
-"""
+"""Derivação do `ordenamento` dos alunos (§6.3) — nunca é ordenação manual."""
 from __future__ import annotations
 
 from sqlalchemy import select
@@ -23,22 +17,15 @@ def _por_fase(db: Session, ciclo_id: int) -> dict[str, list[Aluno]]:
 
 
 def reindex_por_prioridade(db: Session, ciclo_id: int) -> None:
-    """Deriva `ordenamento` 1..k por fase: prioritários primeiro, depois por matrícula.
-
-    Chamar quando `prioridade` de algum aluno muda, ou ao incluir/remover aluno.
-    """
+    """Deriva `ordenamento` 1..k por fase: prioritários primeiro, depois por matrícula."""
     for grupo in _por_fase(db, ciclo_id).values():
-        # prioridade desc (True antes de False), depois matrícula asc.
         grupo.sort(key=lambda a: (not a.prioridade, a.matricula))
         for i, aluno in enumerate(grupo, start=1):
             aluno.ordenamento = i
 
 
 def reindexar_ordenamento(db: Session, ciclo_id: int) -> None:
-    """Recomprime `ordenamento` para 1..k por fase, preservando a ordem relativa atual.
-
-    Usado após remover um aluno (fecha o buraco: #3 vira #2) sem reordenar por prioridade.
-    """
+    """Recomprime `ordenamento` para 1..k por fase, preservando a ordem relativa atual."""
     for grupo in _por_fase(db, ciclo_id).values():
         grupo.sort(key=lambda a: a.ordenamento)
         for i, aluno in enumerate(grupo, start=1):

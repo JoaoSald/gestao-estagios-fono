@@ -1,28 +1,55 @@
 {% import "_macros.html" as ui %}
 {% set edit = obj is not none %}
+{% set v = v or {} %}
+{% macro linha_dia(d, removivel) -%}
+<div class="dia-linha" data-dia-linha>
+  <select class="select" name="dia_semana" aria-label="Dia da semana">
+    {% for val, txt in dias %}<option value="{{ val }}" {% if val == d.dia %}selected{% endif %}>{{ txt }}</option>{% endfor %}
+  </select>
+  <select class="select" name="turno" aria-label="Turno">
+    {% for val, txt in turnos %}<option value="{{ val }}" {% if val == d.turno %}selected{% endif %}>{{ txt }}</option>{% endfor %}
+  </select>
+  <input class="input" type="time" name="hora_inicio" value="{{ d.ini }}" required aria-label="Início">
+  <input class="input" type="time" name="hora_fim" value="{{ d.fim }}" required aria-label="Fim">
+  {% if removivel %}<button type="button" class="icon-btn" title="Remover este dia" data-rm-dia>{{ ui.icon('x') }}</button>{% endif %}
+</div>
+{%- endmacro %}
+
 {% call ui.modal_form(('Editar' if edit else 'Novo') ~ ' local (slot)',
        '/ui/locais/' ~ obj.id if edit else '/ui/locais',
        'put' if edit else 'post', erro, target=(target or '#tbody-locais')) %}
-  {{ ui.campo('Unidade concedente', 'unidade', (obj.unidade if edit else ''), placeholder='Ex.: Santa Casa (HSCL)') }}
-  {{ ui.campo_select('Área de estágio', 'area_id', areas, (obj.area_id if edit else '')) }}
-  {{ ui.campo_select('Docente responsável', 'docente_id', [('', '— selecione —')] + docentes, (obj.docente_id if edit and obj.docente_id else '')) }}
+  {{ ui.campo('Unidade concedente', 'unidade', (obj.unidade if edit else v.get('unidade', '')), placeholder='Ex.: Santa Casa (HSCL)') }}
+  {{ ui.campo_select('Área de estágio', 'area_id', areas, (obj.area_id if edit else v.get('area_id', ''))) }}
+  {{ ui.campo_select('Docente responsável', 'docente_id', [('', '— selecione —')] + docentes, (obj.docente_id if edit and obj.docente_id else v.get('docente_id', ''))) }}
   {{ ui.campo_select('Preceptor de campo (opcional)', 'preceptor', [('', '— nenhum —')] + preceptores, preceptor_atual) }}
   <p class="hint" style="margin-top:-.4rem">O slot só perde a data quando <b>docente E preceptor</b> estão afastados. Preencher os dois aqui é o que faz o <b>validador de locais</b> contar as datas viáveis corretamente.</p>
-  {{ ui.campo('Campo / local', 'campo', obj.campo if edit else '', required=true, placeholder='Ex.: AMB. IAPI') }}
-  <div class="grid g-2">
-    {{ ui.campo_select('Dia da semana', 'dia_semana', dias, (obj.dia_semana.value if edit else 'segunda')) }}
-    {{ ui.campo_select('Turno', 'turno', turnos, (obj.turno.value if edit else 'manha')) }}
+  {{ ui.campo('Campo / local', 'campo', obj.campo if edit else v.get('campo', ''), required=true, placeholder='Ex.: AMB. IAPI') }}
+
+  <div class="field" data-dias>
+    <label>{{ 'Dia e horário' if edit else 'Dias e horários' }}</label>
+    <div data-dias-lista style="display:flex;flex-direction:column;gap:.5rem">
+      {% for d in linhas_dia %}{{ linha_dia(d, not edit) }}{% endfor %}
+    </div>
+    {% if not edit %}
+    <button type="button" class="btn btn-ghost btn-sm" data-add-dia style="margin-top:.5rem">{{ ui.icon('plus') }} Adicionar outro dia</button>
+    <template data-dia-modelo>{{ linha_dia({'dia': 'segunda', 'turno': 'manha', 'ini': '08:00', 'fim': '12:00'}, true) }}</template>
+    <p class="hint" style="margin-top:.4rem">Se o local acontece em mais de um dia na semana, adicione os outros dias aqui. Cada dia é salvo como um local (slot) separado, com os mesmos dados acima.</p>
+    {% endif %}
   </div>
+
+  {% if not edit and no_bootstrap %}
+  {{ ui.campo_check('Mesmo grupo em todos os dias (grupo intensivo)', 'intensivo', v.get('intensivo', false)) }}
+  <p class="hint" style="margin-top:-.4rem">Marcado, <b>um grupo só faz todos os dias</b> acima na mesma semana (ex.: segunda e quarta), termina na metade do tempo e libera o local antes para o próximo grupo. O nº de encontros abaixo é o do <b>grupo inteiro</b>, somando os dias. O aluno passa a ocupar todos esses dias e mais horas por semana, então nem sempre fecha mais o ciclo: confira o efeito no validador.</p>
+  {% elif edit and familia %}
+  <p class="hint" style="padding:.55rem .7rem;border:1px solid var(--border);border-radius:9px;margin-bottom:1rem">
+    Este dia faz parte de um <b>grupo intensivo</b> ({% for m in familia %}{{ m.dia_semana|rot }}{{ ' + ' if not loop.last }}{% endfor %}): o nº de encontros, de alunos e a passagem de grupo valem para todos esses dias e mudam juntos.</p>
+  {% endif %}
   <div class="grid g-2">
-    {{ ui.campo('Início', 'hora_inicio', (obj.hora_inicio.strftime('%H:%M') if edit else '08:00'), tipo='time', required=true) }}
-    {{ ui.campo('Fim', 'hora_fim', (obj.hora_fim.strftime('%H:%M') if edit else '12:00'), tipo='time', required=true) }}
+    {{ ui.campo('Número de encontros', 'numero_encontros', (obj.numero_encontros if edit else v.get('numero_encontros', '')), tipo='number', required=true, placeholder='Como no espelho') }}
+    {{ ui.campo('Número de alunos (máx.)', 'capacidade', (obj.capacidade if edit else v.get('capacidade', 4)), tipo='number', required=true) }}
   </div>
-  <div class="grid g-2">
-    {{ ui.campo('Número de encontros', 'numero_encontros', (obj.numero_encontros if edit else ''), tipo='number', required=true, placeholder='Como no espelho') }}
-    {{ ui.campo('Número de alunos (máx.)', 'capacidade', (obj.capacidade if edit else 4), tipo='number', required=true) }}
-  </div>
-  <p class="hint" style="margin-top:-.4rem">Preencha o <b>número de encontros exatamente como no espelho</b> (ex.: ORL-TAN = 3). A carga horária total é calculada sozinha (encontros × horas por encontro).</p>
-  {{ ui.campo_check('Passagem de grupo', 'passagem_grupo', obj.passagem_grupo if edit else false) }}
+  <p class="hint" style="margin-top:-.4rem">Preencha o <b>número de encontros exatamente como no espelho</b> (ex.: ORL-TAN = 3). A carga horária total é calculada sozinha (encontros × horas por encontro).{% if not edit %} Vale para todos os dias; se um dia for diferente, ajuste depois editando aquele local.{% endif %}</p>
+  {{ ui.campo_check('Passagem de grupo', 'passagem_grupo', obj.passagem_grupo if edit else v.get('passagem_grupo', false)) }}
   <p class="hint" style="margin-top:-.4rem">Quando marcado, o <b>último encontro de um grupo é o 1º do próximo</b> (1 dia de sobreposição para a passagem). Cada grupo mantém seus encontros e as ondas cabem mais cedo no ciclo. O dia da passagem aparece marcado com <span style="color:#f43f5e;font-weight:700">⇄</span> no calendário e na lista de grupos.</p>
-  <p class="hint">As <b>horas por encontro</b> são calculadas automaticamente (fim − início do turno).</p>
+  <p class="hint">As <b>horas por encontro</b> são calculadas automaticamente (fim − início de cada dia).</p>
 {% endcall %}

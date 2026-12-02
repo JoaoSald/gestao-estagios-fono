@@ -68,9 +68,9 @@ def test_bootstrap_config_area_mae_sub_e_tema(client, db_session):
     db_session.flush()
     b = client.get("/ui/bootstrap")
     assert b.status_code == 200
-    assert "area-pill" in b.text          # área colorida na config de campo
-    assert " - " in b.text                # rótulo Mãe - Sub (ex.: Hospitalar - Adulto)
-    assert 'id="btn-tema"' in b.text       # ícone de tema (sol/lua)
+    assert "area-pill" in b.text
+    assert " - " in b.text
+    assert 'id="btn-tema"' in b.text
 
 
 def test_aluno_form_matriculas_coloridas_e_restricoes(client, db_session):
@@ -87,7 +87,6 @@ def test_bootstrap_stepper_clicavel(client, db_session):
     cic.passo_bootstrap = 4
     db_session.flush()
     b = client.get("/ui/bootstrap")
-    # passos já visitados viram formulários clicáveis (voltar)
     assert 'action="/ui/bootstrap/passo/1"' in b.text
 
 
@@ -126,7 +125,7 @@ def test_montagem_colocar_gerar_confirmar(client, db_session):
 
     rg = client.post("/ui/bootstrap/gerar")
     assert rg.status_code == 200 and "gerada" in rg.text.lower()
-    assert "Grupos formados por área" in rg.text  # relatório = view de Grupos (bootstrap.js §10)
+    assert "Grupos formados por área" in rg.text
 
     rf = client.post("/ui/bootstrap/confirmar")
     assert rf.status_code == 204 and rf.headers.get("HX-Redirect") == "/ui/painel"
@@ -135,11 +134,7 @@ def test_montagem_colocar_gerar_confirmar(client, db_session):
 
 
 def test_montagem_baixa_grade_das_ondas_em_pdf(client, db_session):
-    """A grade que a tela desenha, em PDF, para levar impressa à reunião de prioridades.
-
-    Sai com o ciclo em RASCUNHO (a Montagem é passo do bootstrap) — por isso a rota vive no
-    router do bootstrap e não em `ui/exportacao.py`, que exige ciclo em andamento.
-    """
+    """A grade que a tela desenha, em PDF, para levar impressa à reunião de prioridades."""
     _login(client)
     cic = get_ciclo_ativo(db_session)
     cic.status = StatusCiclo.rascunho
@@ -151,7 +146,6 @@ def test_montagem_baixa_grade_das_ondas_em_pdf(client, db_session):
     f.matricular(db_session, al, ar)
     db_session.flush()
 
-    # o botão está na tela do passo
     b = client.get("/ui/bootstrap")
     assert "/ui/montagem/grade.pdf" in b.text
 
@@ -164,21 +158,15 @@ def test_montagem_baixa_grade_das_ondas_em_pdf(client, db_session):
     assert r.headers["content-type"] == "application/pdf"
     assert "montagem_ondas_" in r.headers["content-disposition"]
     assert r.content.startswith(b"%PDF-") and len(r.content) > 1000
-    # o PDF é gerado de verdade (reportlab), então o conteúdo é conferido no texto extraído
     texto = _texto_pdf(r.content)
     assert "grade das ondas por área" in texto
     assert "Área PDF Montagem" in texto and "Campo PDF" in texto
     assert "Onda 1" in texto
-    assert "Prio PDF" in texto          # o aluno pinado à mão aparece no grupo
+    assert "Prio PDF" in texto
 
 
 def _texto_pdf(conteudo: bytes) -> str:
-    """Texto do PDF sem depender de leitor externo.
-
-    O reportlab grava os content streams em ASCII85 + Flate (nesta ordem de decodificação),
-    e o texto visível sai nos operadores Tj/TJ, entre parênteses. Cada tentativa de decode
-    tem fallback porque isso depende da versão/configuração da lib.
-    """
+    """Texto do PDF sem depender de leitor externo."""
     import base64
     import re
     import zlib
@@ -197,11 +185,9 @@ def _texto_pdf(conteudo: bytes) -> str:
     bruto = b"\n".join(partes).decode("latin-1")
 
     def literal(m) -> str:
-        # dentro do literal PDF, acento vem como \341 (octal, latin-1) e ( ) \ vêm escapados
         s = re.sub(r"\\([0-7]{1,3})", lambda o: chr(int(o.group(1), 8)), m.group(0)[1:-1])
         return s.replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
 
-    # (texto) Tj  |  [(a) (b)] TJ — junta todos os literais na ordem em que aparecem
     return " ".join(literal(m) for m in re.finditer(r"\((?:\\.|[^()\\])*\)", bruto))
 
 

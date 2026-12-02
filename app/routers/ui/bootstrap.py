@@ -1,8 +1,4 @@
-"""Ciclo de vida (FASE 8): welcome (abrir ciclo), wizard de bootstrap e encerrar.
-
-Telas full-screen (sem a sidebar de operação). Exigem sessão, mas NÃO exigem ciclo em
-andamento — são justamente as transições de estado.
-"""
+"""Ciclo de vida (FASE 8): welcome (abrir ciclo), wizard de bootstrap e encerrar."""
 from __future__ import annotations
 
 from datetime import date
@@ -32,7 +28,6 @@ from app.services.common import get_ciclo_ativo
 router = APIRouter(prefix="/ui", tags=["ui-ciclo"], dependencies=[Depends(exigir_coordenacao)])
 
 
-# ============================ Welcome (abrir ciclo) ============================
 def _anos_anteriores(db: Session) -> list[dict]:
     from app.models.enums import SituacaoHistorico
     from app.models.operacao import Historico
@@ -48,7 +43,7 @@ def _anos_anteriores(db: Session) -> list[dict]:
 @router.get("/bem-vindo")
 def bem_vindo(request: Request, db: Session = Depends(get_db)):
     if get_ciclo_ativo(db) is not None:
-        return RedirectResponse(destino_por_estado(db), status_code=303)  # já há ciclo
+        return RedirectResponse(destino_por_estado(db), status_code=303)
     return templates.TemplateResponse(request, "bem_vindo.html", {
         "titulo": "Gestão de Estágios · Fonoaudiologia UFCSPA",
         "anos": _anos_anteriores(db),
@@ -79,11 +74,10 @@ def abrir_ciclo(request: Request, db: Session = Depends(get_db),
     return resp
 
 
-# ============================ Histórico standalone (acessível da welcome) ============================
 @router.get("/historico-anteriores")
 def historico_anteriores(request: Request, ano: int | None = None, db: Session = Depends(get_db)):
     from app.routers.ui.paginas import _ctx_historico
-    ctx = _ctx_historico(db, ano)  # sem ciclo em andamento → modo 'egressos'
+    ctx = _ctx_historico(db, ano)
     ctx["titulo"] = "Histórico · Gestão de Estágios"
     return templates.TemplateResponse(request, "historico_anteriores.html", ctx)
 
@@ -95,9 +89,6 @@ def historico_anteriores_detalhe(hist_id: int, request: Request, db: Session = D
     return templates.TemplateResponse(request, "partials/historico_detalhe.html", {"h": h})
 
 
-# ============================ Wizard de bootstrap ============================
-# Passos com tabela CRUD genérica — indexados pela CHAVE do passo (`core/passos.py`),
-# não pelo número, para a ordem do wizard poder mudar em um só lugar.
 _TABELAS_POR_PASSO = {
     "docentes": ["docentes"],
     "preceptores": ["preceptores"],
@@ -107,29 +98,24 @@ _TABELAS_POR_PASSO = {
 
 
 def ctx_areas(db: Session) -> dict:
-    """Contexto da etapa 3a (áreas simples + compostas). Usado no wizard e no
-    re-render reativo (#bs-areas) após criar/editar/remover área/sub-área."""
+    """Contexto da etapa 3a (áreas simples + compostas)."""
     todas = area_service.listar(db)
     simples = [a for a in todas if not a.composta and not a.area_mae_id]
     compostas = []
     for m in [a for a in todas if a.composta]:
         subs = sorted([s for s in todas if s.area_mae_id == m.id], key=lambda s: s.nome)
         compostas.append({"mae": m, "subs": subs, "soma": sum(s.carga_exigida for s in subs)})
-    return {"areas_simples": simples, "areas_compostas": compostas}
+    catalogo = {a.id: a for a in area_service.listar(db, incluir_inativas=True)}
+    fora = [{"area": a, "label": area_service.nome_completo(a, catalogo),
+             "cor": area_service.cor_efetiva(a, catalogo)}
+            for a in area_service.listar_fora_da_oferta(db)
+            if not (a.area_mae_id and not catalogo[a.area_mae_id].ativa)]
+    return {"areas_simples": simples, "areas_compostas": compostas, "areas_fora": fora}
 
 
 def ctx_locais(db: Session, ciclo: Ciclo | None = None) -> dict:
-    """Contexto da etapa 6b (tabela de locais + resumo de slots + validador + análise).
-
-    Usado no wizard e no re-render reativo (#bs-locais) após criar/editar/desativar local,
-    então validador e análise da grade se atualizam junto com a tabela, de graça.
-    """
+    """Contexto da etapa 6b (tabela de locais + resumo de slots + validador + análise)."""
     from app.routers.ui.cadastros import META, dados_tabela, label_area
-    # Resumo agrupado por (ÁREA, CAMPO) — NÃO por área.
-    # Dois campos da mesma área podem ter nº de encontros e capacidade diferentes
-    # (Voz — Coral com 20 encontros vs. Voz — Ambulatório ORL com 16): somar tudo numa
-    # linha "Voz" mostraria a capacidade de um campo com os encontros do outro. Os dias
-    # do MESMO campo continuam somados — cada dia é um slot que roda em paralelo.
     areas = {a.id: a for a in area_service.listar(db)}
     resumo: dict[tuple, dict] = {}
     for l in local_service.listar(db):
@@ -137,7 +123,7 @@ def ctx_locais(db: Session, ciclo: Ciclo | None = None) -> dict:
             continue
         ar = areas.get(l.area_id)
         cor = None
-        if ar is not None:  # sub-área sem cor própria herda a cor da mãe (padrão da tabela)
+        if ar is not None:
             cor = ar.cor or (areas[ar.area_mae_id].cor if ar.area_mae_id in areas else None)
         r = resumo.setdefault((l.area_id, l.unidade or "", l.campo), {
             "nome": label_area(ar, areas) if ar else "?", "cor": cor,
@@ -149,8 +135,6 @@ def ctx_locais(db: Session, ciclo: Ciclo | None = None) -> dict:
         r["enc_min"] = min(r["enc_min"], l.numero_encontros)
         r["enc_max"] = max(r["enc_max"], l.numero_encontros)
     for r in resumo.values():
-        # Dias do mesmo campo com nº de encontros diferente: mostra a faixa e avisa,
-        # porque cada dia fecha grupos de tamanho diferente.
         r["enc"] = (str(r["enc_min"]) if r["enc_min"] == r["enc_max"]
                     else f"{r['enc_min']}–{r['enc_max']}")
         r["enc_varia"] = r["enc_min"] != r["enc_max"]
@@ -161,7 +145,6 @@ def ctx_locais(db: Session, ciclo: Ciclo | None = None) -> dict:
     if ciclo is None:
         ciclo = get_ciclo_ativo(db)
     if ciclo is not None:
-        # Validador (só Fase 1 do motor, nada persistido) + análise da grade.
         ctx.update(analise_grade.analise_oferta(db, ciclo))
     return ctx
 
@@ -176,7 +159,6 @@ def _ctx_passo(db: Session, ciclo: Ciclo, passo: int, erro: str | None = None) -
         titulo, sub, novo, _del = META[r]
         ctx["tabelas"].append({**d, "titulo": titulo, "sub": sub, "novo_label": novo})
     if ch == "oferta":
-        # 6a — Áreas (simples + compostas); 6b — Locais + resumo de slots + validador + análise.
         ctx.update(ctx_areas(db))
         ctx.update(ctx_locais(db, ciclo))
     if ch == "alunos":
@@ -216,12 +198,10 @@ def bootstrap_passo3a(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/bootstrap/passo3b")
 def bootstrap_passo3b(request: Request, db: Session = Depends(get_db)):
-    """Re-render reativo da seção de locais (tabela + slots + validador + análise) —
-    disparado por `recarregar-locais`."""
+    """Re-render reativo da seção de locais (tabela + slots + validador + análise)"""
     return templates.TemplateResponse(request, "partials/passo3b.html", ctx_locais(db))
 
 
-# ============================ Validador de locais ============================
 def _render_validador(request: Request, db: Session, toast: dict | None = None):
     """Só o bloco do validador (a tabela de locais e a análise não precisam recarregar)."""
     ciclo = common.exigir_ciclo_ativo(db)
@@ -240,11 +220,7 @@ def validacao(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/bootstrap/validacao/local/{local_id}/encontros")
 async def validacao_encontros(local_id: int, request: Request, db: Session = Depends(get_db)):
-    """Ajuste do nº de encontros direto no validador — sem voltar passos, sem gerar escala.
-
-    Vale para o caso do espelho: o campo pede 40 encontros mas o ciclo só tem 37 datas
-    viáveis; a comissão baixa para 37 e o slot volta a fechar grupo.
-    """
+    """Ajuste do nº de encontros direto no validador — sem voltar passos, sem gerar escala."""
     form = await request.form()
     bruto = (form.get("numero_encontros") or "").strip()
     try:
@@ -262,8 +238,9 @@ async def validacao_encontros(local_id: int, request: Request, db: Session = Dep
 
 @router.post("/bootstrap/validacao/local/{local_id}/passagem")
 def validacao_passagem(local_id: int, request: Request, db: Session = Depends(get_db)):
-    """Alterna a passagem de grupo pelo validador — muda o passo entre ondas (§4), então
-    pode fazer caber mais grupos no mesmo slot."""
+    """Alterna a passagem de grupo pelo validador — muda o passo entre ondas (§4), então pode fazer
+    caber mais grupos no mesmo slot.
+    """
     local = local_service.obter(db, local_id)
     local_service.atualizar(db, local_id, LocalUpdate(passagem_grupo=not local.passagem_grupo))
     return _render_validador(request, db, {"msg": "Passagem de grupo atualizada.", "tipo": "success"})
@@ -271,11 +248,7 @@ def validacao_passagem(local_id: int, request: Request, db: Session = Depends(ge
 
 @router.get("/bootstrap/fecha-ciclo")
 def bootstrap_fecha_ciclo(request: Request, db: Session = Depends(get_db)):
-    """"Todos conseguem fazer o ciclo?" — verificação exata por aluno, SOB DEMANDA.
-
-    Não entra no render normal do wizard: é uma busca por aluno (segundos no molde real),
-    e a comissão pede quando quer conferir. Roda só a Fase 1 do motor, não persiste nada.
-    """
+    """"Todos conseguem fazer o ciclo?" — verificação exata por aluno, SOB DEMANDA."""
     ciclo = common.exigir_ciclo_ativo(db)
     return templates.TemplateResponse(request, "partials/fecha_ciclo.html", {
         "fecha_ciclo": analise_grade.fecha_o_ciclo(db, ciclo),
@@ -288,7 +261,7 @@ def passo(n: int, request: Request, db: Session = Depends(get_db),
     ciclo = get_ciclo_ativo(db)
     if ciclo is None or ciclo.status != StatusCiclo.rascunho:
         return Redirecionar_para("/")
-    if data_inicio and data_fim:  # veio do passo 1
+    if data_inicio and data_fim:
         if data_fim <= data_inicio:
             ctx = _ctx_passo(db, ciclo, 1, erro="Datas inválidas: o fim deve ser posterior ao início.")
             return templates.TemplateResponse(request, "bootstrap.html", ctx)
@@ -303,7 +276,6 @@ def Redirecionar_para(destino: str) -> RedirectResponse:
     return RedirectResponse(destino, status_code=303)
 
 
-# ============================ Passo 9 — Montagem (drag-drop) ============================
 def _render_montagem(request: Request, db: Session, ciclo: Ciclo, toast: dict | None = None):
     from app.routers.ui.montagem_dados import montar_montagem
     resp = templates.TemplateResponse(request, "partials/montagem.html", montar_montagem(db, ciclo))
@@ -315,11 +287,7 @@ def _render_montagem(request: Request, db: Session, ciclo: Ciclo, toast: dict | 
 
 @router.get("/montagem/grade.pdf")
 def montagem_grade_pdf(db: Session = Depends(get_db)) -> Response:
-    """A grade das ondas por área em PDF, para levar impressa à reunião de prioridades.
-
-    Vive no router do bootstrap (e não em `ui/exportacao.py`) porque a Montagem acontece com
-    o ciclo em `rascunho` — o outro router exige `em_andamento` e redirecionaria o download.
-    """
+    """A grade das ondas por área em PDF, para levar impressa à reunião de prioridades."""
     from urllib.parse import quote
 
     from app.services import exportacao
@@ -354,7 +322,6 @@ async def montagem_descolocar(request: Request, db: Session = Depends(get_db)):
     return _render_montagem(request, db, ciclo, {"msg": "Aluno removido da caixa.", "tipo": "success"})
 
 
-# ============================ Passo 10 — Gerar / Confirmar ============================
 @router.post("/bootstrap/gerar")
 def bootstrap_gerar(request: Request, db: Session = Depends(get_db)):
     from app.routers.ui.montagem_dados import montar_revisao
@@ -379,7 +346,6 @@ def bootstrap_confirmar(request: Request, db: Session = Depends(get_db)):
     return resp
 
 
-# ============================ Encerrar ciclo (3 etapas) ============================
 def _montar_encerrar(db: Session, ciclo: Ciclo) -> dict:
     from app.models.aluno import Aluno
     from app.models.catalogo import Area

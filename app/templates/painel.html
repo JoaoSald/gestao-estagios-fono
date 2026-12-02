@@ -11,11 +11,6 @@
   <div class="empty" style="padding:2rem"><span class="dim">Nenhum ciclo ativo. Abra um ciclo para começar.</span></div>
 {% else %}
 
-  {# Fila sem vaga = ALERTA INFORMATIVO (§9), não pendência de remanejo. O Remanejar só
-     reajusta o que a infraestrutura mudou (§7.1); ninguém sai da fila porque a comissão
-     clicou nele. O que destrava a fila é oferta nova — local/dia/área (§8.4) — e é o
-     cadastro dela que acende a pendência. Por isso aqui o CTA é "Novo local", não
-     "Remanejar agora". #}
   {% if progresso.aguardando %}
   <div class="banner-remanejo info">
     <div class="bico">{{ ui.icon('clock') }}</div>

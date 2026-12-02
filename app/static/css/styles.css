@@ -1,3 +1,21 @@
+/* ---- Fonte Inter servida pelo próprio sistema (v3) ------------------------------
+   Antes vinha do Google Fonts: o sistema roda só na rede interna (Nota Técnica 02/2026,
+   item 7.1.3) e cada página entregava o IP da usuária ao Google. Arquivos de
+   @fontsource-variable/inter 5.3.0 (licença SIL OFL em fonts/LICENSE-Inter.txt). */
+@font-face {
+  font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('../fonts/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('../fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* Botão "Sair" virou formulário POST (v3): o form não pode quebrar a linha do cabeçalho. */
+.form-sair { display: inline; margin: 0; }
+
 /* ============================================================================
    styles.css — Sistema de Gestão de Estágios (Fono UFCSPA) v2
    Design tokens derivados da paleta v1 (teal). Dark-first, SaaS refinado.
@@ -338,6 +356,18 @@ h1,h2,h3,h4 { margin: 0; font-weight: 700; letter-spacing: -.01em; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
 @media (max-width:560px){ .form-grid{ grid-template-columns: 1fr; } }
 .hint { font-size: .74rem; color: var(--text-3); margin-top: .3rem; }
+/* Tabela de cadastro: busca + filtro "Mostrar desativados" lado a lado. */
+.tabela-filtros { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.tabela-filtros .search-box { flex: 1 1 220px; }
+/* Linha desativada (só aparece com o filtro ligado): esmaecida, ações nítidas. */
+.row-inativo > td:not(.row-actions) { opacity: .5; }
+/* Form do local: uma linha por dia da semana (dia · turno · início · fim · remover). */
+.dia-linha {
+  display: grid; grid-template-columns: 1fr 1fr 2.1rem; gap: .45rem .5rem; align-items: center;
+  padding: .55rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+}
+.dia-linha:not(:has([data-rm-dia])) { grid-template-columns: 1fr 1fr; }
+.dia-linha [data-rm-dia] { grid-column: 3; grid-row: 1 / span 2; }
 .field-err { color: #f87171; font-size: .76rem; margin-top: .3rem; }
 
 .checks { display: grid; gap: .5rem; grid-template-columns: repeat(2,1fr); }

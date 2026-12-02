@@ -1,11 +1,4 @@
-"""Diagnóstico: lista os locais ATIVOS que NÃO geram nenhuma caixa no ciclo.
-
-Um local que precisa de N encontros mas tem menos de N datas viáveis (feriados,
-afastamentos, recesso, indisponibilidades) some da escala em silêncio — este script
-mostra exatamente quais, com viáveis vs N. Somente leitura, não altera nada.
-
-Uso: python scripts/diagnostico_caixas.py
-"""
+"""Diagnóstico: lista os locais ATIVOS que NÃO geram nenhuma caixa no ciclo."""
 from __future__ import annotations
 
 from app.core.database import SessionLocal

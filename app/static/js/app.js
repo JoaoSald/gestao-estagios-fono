@@ -19,10 +19,13 @@
     el.className = 'toast toast-' + (tipo || 'info');
     el.textContent = msg;
     cont.appendChild(el);
+    // Mensagem longa (ex.: o efeito medido do grupo intensivo, "antes → depois") precisa
+    // de tempo de leitura: ~55ms por caractere, entre 3,2s e 9s.
+    var ms = Math.min(9000, Math.max(3200, String(msg).length * 55));
     setTimeout(function () {
       el.style.opacity = '0'; el.style.transform = 'translateX(20px)';
       setTimeout(function () { el.remove(); }, 250);
-    }, 3200);
+    }, ms);
   }
 
   // ---- Modal ---------------------------------------------------------------
@@ -65,7 +68,7 @@
       return;
     }
     if (id === 'btn-google') { toast('Login com Google ainda não disponível na demonstração', 'info'); return; }
-    if (id === 'login-forgot') { e.preventDefault(); toast('Recuperação de senha ainda não disponível na demonstração', 'info'); return; }
+    if (id === 'login-forgot') { e.preventDefault(); toast('Para redefinir a senha, procure o responsável técnico do sistema.', 'info'); return; }
   });
 
   document.addEventListener('keydown', function (e) {
@@ -159,6 +162,51 @@
     window.htmx.ajax('POST', '/ui/montagem/colocar', {
       target: '#montagem-board', swap: 'innerHTML',
       values: { grupo_id: dz.getAttribute('data-grupo'), aluno_id: aluno },
+    });
+  });
+
+  // ---- Form do local: vários dias da semana no mesmo cadastro --------------
+  // Cada linha [data-dia-linha] vira um local (slot) no Salvar. O botão de salvar
+  // diz quantos serão criados, para o "1 cadastro → N locais" não ser surpresa.
+  function rotularSalvarDias(box) {
+    var form = box.closest('form');
+    var btn = form && form.querySelector('button[type="submit"]');
+    if (!btn) return;
+    var n = box.querySelectorAll('[data-dia-linha]').length;
+    btn.textContent = n > 1 ? 'Salvar ' + n + ' locais' : 'Salvar';
+    box.querySelectorAll('[data-rm-dia]').forEach(function (b) { b.disabled = n <= 1; });
+  }
+  document.addEventListener('click', function (e) {
+    var add = e.target.closest && e.target.closest('[data-add-dia]');
+    var rm = e.target.closest && e.target.closest('[data-rm-dia]');
+    if (!add && !rm) return;
+    var box = (add || rm).closest('[data-dias]');
+    if (!box) return;
+    var lista = box.querySelector('[data-dias-lista]');
+    if (add) {
+      var modelo = box.querySelector('template[data-dia-modelo]');
+      var nova = modelo.content.firstElementChild.cloneNode(true);
+      // A nova linha herda turno e horário da última (o caso comum é só o dia mudar).
+      var ultima = lista.lastElementChild;
+      if (ultima) {
+        ['turno', 'hora_inicio', 'hora_fim'].forEach(function (n) {
+          nova.querySelector('[name="' + n + '"]').value = ultima.querySelector('[name="' + n + '"]').value;
+        });
+        var dia = ultima.querySelector('[name="dia_semana"]');
+        if (dia.selectedIndex < dia.options.length - 1) {
+          nova.querySelector('[name="dia_semana"]').selectedIndex = dia.selectedIndex + 1;
+        }
+      }
+      lista.appendChild(nova);
+    } else if (lista.querySelectorAll('[data-dia-linha]').length > 1) {
+      rm.closest('[data-dia-linha]').remove();
+    }
+    rotularSalvarDias(box);
+  });
+  // Modal reaberto com erro (lote repreenchido): o rótulo já nasce com a contagem certa.
+  document.body.addEventListener('htmx:afterSwap', function () {
+    document.querySelectorAll('[data-dias]').forEach(function (box) {
+      if (box.querySelector('[data-add-dia]')) rotularSalvarDias(box);
     });
   });
 

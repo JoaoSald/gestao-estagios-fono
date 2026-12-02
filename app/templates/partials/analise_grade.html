@@ -1,7 +1,4 @@
 {% import "_macros.html" as ui %}
-{# ---- A semana ofertada, desenhada por hora. Um bloco colorido por estágio; blocos
-     empilhados na mesma coluna caem no mesmo horário, então o aluno leva um só.
-     Contexto: `timeline` = {dias, horas, ini, fim}. ---- #}
 {% if timeline.dias %}
 <details class="diag-sec" {% if abrir_analise %}open{% endif %}>
   <summary style="cursor:pointer;list-style:none">
@@ -42,7 +39,6 @@
     {% endfor %}
   </div>
 
-  {# legenda por área — a mesma cor dos grupos e do resumo de slots #}
   {% set areas = {} %}
   {% for d in timeline.dias %}{% for b in d.blocos %}
     {% if areas.update({b.slot.area_nome: b.slot.area_cor}) %}{% endif %}

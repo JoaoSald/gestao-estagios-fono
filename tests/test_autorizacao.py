@@ -1,11 +1,4 @@
-"""Divisão de acesso (FASE 6): quem alcança o quê.
-
-O teste que sustenta os outros é o SWEEP: em vez de conferir rota por rota (o que envelhece
-mal — rota nova nasce sem teste e ninguém percebe), ele varre `app.routes` e exige que TODA
-rota declare gate, e que nenhuma rota de escrita fique acessível a perfil de leitura. Rota
-pública é uma lista curta e explícita: se alguém precisar de uma nova, tem que vir aqui
-escrever o porquê.
-"""
+"""Divisão de acesso (FASE 6): quem alcança o quê."""
 from __future__ import annotations
 
 import pytest
@@ -18,20 +11,18 @@ from app.main import app
 from app.models.enums import PerfilUsuario, StatusCiclo
 from app.routers.acesso import exigir_coordenacao, exigir_sessao
 
-# Rotas sem gate, por natureza (e o motivo). Qualquer outra sem gate é bug.
 ROTAS_PUBLICAS = {
-    ("GET", "/health"),            # healthcheck do deploy
-    ("GET", "/login"),             # o formulário
-    ("POST", "/login"),            # a submissão (quem entra ainda não tem sessão)
-    ("GET", "/logout"),            # limpar cookie não exige provar quem é
+    ("GET", "/health"),
+    ("GET", "/login"),
+    ("POST", "/login"),
+    ("POST", "/logout"),
 }
 
 METODOS_ESCRITA = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 def _rotas(router, prefixo: str = ""):
-    """Anda a árvore de routers. Esta versão do FastAPI guarda os `include_router` como
-    nós (`original_router`) em vez de achatar as rotas em `app.routes`."""
+    """Anda a árvore de routers. Esta versão do FastAPI guarda os `include_router` como nós (`original_router`) em vez de achatar as rotas em `app.routes`."""
     for r in getattr(router, "routes", []):
         if isinstance(r, APIRoute):
             yield prefixo + r.path, r
@@ -40,8 +31,7 @@ def _rotas(router, prefixo: str = ""):
 
 
 def _gates(rota: APIRoute) -> set:
-    """Nomes das dependências da rota, incluindo as aninhadas (`exigir_coordenacao`
-    depende de `exigir_sessao`)."""
+    """Nomes das dependências da rota, incluindo as aninhadas (`exigir_coordenacao` depende de `exigir_sessao`)."""
     nomes: set[str] = set()
 
     def anda(deps):
@@ -62,7 +52,6 @@ def _superficie() -> list[tuple[str, str, set]]:
     return saida
 
 
-# ============================ O sweep ============================
 def test_toda_rota_tem_gate():
     """Nenhuma rota fica sem exigir sessão, fora da lista pública explícita."""
     sem_gate = [
@@ -83,8 +72,9 @@ def test_toda_escrita_exige_coordenacao():
 
 
 def test_api_json_inteira_e_da_coordenacao():
-    """A API REST (fora de /ui) é ferramenta da comissão — inclusive nos GETs, que
-    devolvem a base toda (alunos, locais, escala) sem a moldura da tela."""
+    """A API REST (fora de /ui) é ferramenta da comissão — inclusive nos GETs, que devolvem a base
+    toda (alunos, locais, escala) sem a moldura da tela.
+    """
     abertas = [
         f"{m} {c}" for m, c, g in _superficie()
         if not c.startswith(("/ui", "/login", "/logout", "/health")) and c != "/"
@@ -93,22 +83,19 @@ def test_api_json_inteira_e_da_coordenacao():
     assert not abertas, "API JSON sem gate de coordenação: " + ", ".join(sorted(abertas))
 
 
-# ============================ Sem sessão ============================
 def test_pagina_sem_sessao_vai_para_login(cliente_anonimo):
     r = cliente_anonimo.get("/ui/estagios", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login"
 
 
 def test_api_sem_sessao_devolve_401_json(cliente_anonimo):
-    """API não redireciona: um cliente de API seguindo 303 receberia o HTML do login
-    com status 200 e acharia que deu certo."""
+    """API não redireciona: um cliente de API seguindo 303 receberia o HTML do login com status 200 e acharia que deu certo."""
     r = cliente_anonimo.get("/alunos", follow_redirects=False)
     assert r.status_code == 401 and r.json()["detail"]
 
 
 def test_htmx_sem_sessao_pede_navegacao_ao_htmx(cliente_anonimo):
-    """HTMX recebe HX-Redirect; um 303 seria seguido e o login entraria como fragmento
-    dentro da página."""
+    """HTMX recebe HX-Redirect; um 303 seria seguido e o login entraria como fragmento dentro da página."""
     r = cliente_anonimo.get("/ui/estagios/conteudo", headers={"HX-Request": "true"},
                    follow_redirects=False)
     assert r.status_code == 401 and r.headers["HX-Redirect"] == "/login"
@@ -117,24 +104,19 @@ def test_htmx_sem_sessao_pede_navegacao_ao_htmx(cliente_anonimo):
 def test_cookie_adulterado_nao_abre_sessao(cliente_anonimo, db_session):
     u = f.usuario(db_session, PerfilUsuario.coordenacao)
     token = criar_token(Sessao(u.id, u.nome, u.email, PerfilUsuario.coordenacao))
-    cliente_anonimo.cookies.set(COOKIE_SESSAO, token[:-4] + "abcd")   # mexe na assinatura
+    cliente_anonimo.cookies.set(COOKIE_SESSAO, token[:-4] + "abcd")
     r = cliente_anonimo.get("/ui/painel", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login"
 
 
 def test_perfil_vem_do_token_assinado_nao_do_request(cliente_aluno):
-    """Não existe como pedir outro perfil: o perfil só entra pelo token assinado.
-
-    Tentativas óbvias (parâmetro, header, cookie solto) não mudam nada — e o cookie de
-    sessão adulterado cai no teste acima.
-    """
+    """Não existe como pedir outro perfil: o perfil só entra pelo token assinado."""
     assert cliente_aluno.get("/ui/painel?perfil=coordenacao").status_code == 403
     assert cliente_aluno.get("/ui/painel", headers={"X-Perfil": "coordenacao"}).status_code == 403
     cliente_aluno.cookies.set("perfil", "coordenacao")
     assert cliente_aluno.get("/ui/painel").status_code == 403
 
 
-# ============================ Aluno ============================
 def test_aluno_ve_estagios(cliente_aluno):
     r = cliente_aluno.get("/ui/estagios")
     assert r.status_code == 200 and "Estágios" in r.text
@@ -174,12 +156,7 @@ def test_aluno_nao_ve_menu_de_cadastro(cliente_aluno):
 
 def test_aluno_ve_a_escala_mas_nao_as_acoes_de_ajuste(cliente_aluno, cliente_coordenacao,
                                                       db_session):
-    """Mesma tela e mesmos DADOS; só as ações mudam.
-
-    Precisa de escala gerada: sem alocação a aba "Por campo" cai no vazio e o teste
-    passaria por não ter botão nenhum a esconder — o controle com a coordenação é o que
-    prova que o `pode_editar` do template está de fato ligado.
-    """
+    """Mesma tela e mesmos DADOS; só as ações mudam."""
     c = f.ciclo(db_session)
     ar = f.area(db_session, carga=16)
     f.local(db_session, c, ar, capacidade=2, campo="Campo Autorizacao A")
@@ -192,9 +169,7 @@ def test_aluno_ve_a_escala_mas_nao_as_acoes_de_ajuste(cliente_aluno, cliente_coo
     aluno = cliente_aluno.get("/ui/estagios/conteudo?vista=campo").text
     coord = cliente_coordenacao.get("/ui/estagios/conteudo?vista=campo").text
 
-    # o dado é o mesmo para os dois
     assert "Aluno Da Escala" in aluno and "Aluno Da Escala" in coord
-    # as ações, não
     assert "adicionar-modal" in coord and "mover-campo-modal" in coord
     assert "adicionar-modal" not in aluno and "mover-campo-modal" not in aluno
 
@@ -205,7 +180,6 @@ def test_aluno_baixa_a_escala(cliente_aluno):
     assert r.status_code == 200 and r.headers["content-disposition"].startswith("attachment")
 
 
-# ============================ Docente ============================
 def test_docente_ve_painel_e_historico_mas_nao_cadastros(cliente_docente):
     assert cliente_docente.get("/ui/painel").status_code == 200
     assert cliente_docente.get("/ui/historico").status_code == 200
@@ -218,7 +192,6 @@ def test_docente_nao_escreve(cliente_docente):
     assert cliente_docente.post("/ui/areas/1/subareas", data={"nome": "X"}).status_code == 403
 
 
-# ============================ Coordenação ============================
 def test_coordenacao_alcanca_tudo(cliente_coordenacao):
     for caminho in ("/ui/painel", "/ui/estagios", "/ui/alunos", "/ui/locais",
                     "/ui/eventos", "/ui/historico", "/ui/remanejar"):
@@ -232,7 +205,6 @@ def test_coordenacao_escreve(cliente_coordenacao):
     assert r.status_code == 200 and "Docente Autorizacao" in r.text
 
 
-# ============================ Ciclo não publicado ============================
 def test_leitor_em_ciclo_rascunho_vai_para_aguarde(cliente_aluno, db_session):
     """Rascunho é escala em edição: o aluno não vê, e não pode cair no wizard."""
     f.ciclo(db_session).status = StatusCiclo.rascunho
@@ -258,10 +230,7 @@ def test_aguarde_nao_e_beco_sem_saida(cliente_coordenacao, cliente_aluno):
     assert r.status_code == 303 and r.headers["location"] == "/ui/painel"
 
 
-# ============================ Home por perfil ============================
 @pytest.mark.parametrize("fixture,destino", [
-    # Coordenação cai no painel (é a tela de OPERAR). Quem não edita cai na escala — o
-    # painel continua no menu do docente, mas a primeira tela é o conteúdo, não a fila.
     ("cliente_coordenacao", "/ui/painel"),
     ("cliente_docente", "/ui/estagios"),
     ("cliente_aluno", "/ui/estagios"),
@@ -272,7 +241,6 @@ def test_home_roteia_por_perfil(request, fixture, destino):
     assert r.status_code == 303 and r.headers["location"] == destino
 
 
-# ============================ Menu ============================
 def test_menu_do_aluno_tem_so_estagios():
     itens = [i.chave for g in menu_de(PerfilUsuario.aluno) for i in g.itens]
     assert itens == ["estagios"]

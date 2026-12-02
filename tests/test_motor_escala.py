@@ -19,7 +19,7 @@ def _alocs_do_aluno(db, aluno_id):
 def test_gera_e_persiste_sessoes_exatas(db_session):
     db = db_session
     c = f.ciclo(db)
-    ar = f.area(db, carga=16)          # N = 16/4 = 4 encontros
+    ar = f.area(db, carga=16)
     loc = f.local(db, c, ar, capacidade=4)
     a1 = f.aluno(db, c)
     a2 = f.aluno(db, c)
@@ -33,12 +33,10 @@ def test_gera_e_persiste_sessoes_exatas(db_session):
         alocs = _alocs_do_aluno(db, aluno.id)
         assert len(alocs) == 1
         aloc = alocs[0]
-        # exatamente N sessões; a última sessão = data_fim_prevista da caixa.
         assert len(aloc.sessoes) == loc.numero_encontros
         datas = sorted(s.data for s in aloc.sessoes)
         assert aloc.data_fim_prevista == datas[-1]
         assert aloc.data_inicio == datas[0]
-        # matrícula recebeu previsão de conclusão.
         m = db.get(Matricula, aloc.matricula_id)
         assert m.data_conclusao_prevista == aloc.data_fim_prevista
 
@@ -58,10 +56,10 @@ def test_blocklist_manda_para_fila(db_session):
     db = db_session
     c = f.ciclo(db)
     ar = f.area(db, carga=16)
-    loc = f.local(db, c, ar, capacidade=4)     # única oferta da área
+    loc = f.local(db, c, ar, capacidade=4)
     a1 = f.aluno(db, c)
     f.matricular(db, a1, ar)
-    f.bloquear_local(db, a1, loc)              # bloqueia a única oferta
+    f.bloquear_local(db, a1, loc)
 
     rel = escala.gerar_escala(db, c)
     assert _alocs_do_aluno(db, a1.id) == []
@@ -80,13 +78,7 @@ def test_regeracao_limpa_escala_desatualizada(db_session):
 
 
 def test_regerar_no_rascunho_nao_conclui_nem_perde_aluno(db_session):
-    """Bug: no bootstrap, o 2º "Gerar de novo" esvaziava a escala.
-
-    Com o ciclo em `rascunho` e a data de hoje já dentro do período (normal ao montar o
-    ano com o calendário correndo), `atualizar_conclusoes` marcava as sessões passadas
-    como cumpridas e fechava as matrículas. Fechadas, elas saíam do filtro `em_andamento`
-    e a geração seguinte simplesmente não as alocava.
-    """
+    """Bug: no bootstrap, o 2º "Gerar de novo" esvaziava a escala."""
     from app.models.enums import StatusCiclo, StatusMatricula
     db = db_session
     c = f.ciclo(db)
@@ -101,16 +93,14 @@ def test_regerar_no_rascunho_nao_conclui_nem_perde_aluno(db_session):
     primeiras = len(_alocs_do_aluno(db, a1.id))
     assert primeiras > 0
 
-    # Pré-condição do bug: existem sessões com data anterior a hoje (o ciclo do seed já
-    # começou). É exatamente o que fazia `atualizar_conclusoes` fechar a matrícula.
     from datetime import date
     from app.models.escala import Sessao
     passadas = db.scalars(select(Sessao).join(Alocacao, Sessao.alocacao_id == Alocacao.id)
                           .where(Alocacao.aluno_id == a1.id, Sessao.data < date.today())).all()
     assert passadas, "cenário inválido: o ciclo de teste precisa ter sessões já decorridas"
-    assert m1.status == StatusMatricula.em_andamento   # rascunho não conclui ninguém
+    assert m1.status == StatusMatricula.em_andamento
 
-    escala.gerar_escala(db, c)                          # "Gerar de novo"
+    escala.gerar_escala(db, c)
     assert len(_alocs_do_aluno(db, a1.id)) == primeiras
     assert m1.status == StatusMatricula.em_andamento
 

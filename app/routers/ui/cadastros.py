@@ -1,8 +1,4 @@
-"""Parciais HTMX de CRUD (alunos, docentes, preceptores, afastamentos, locais, eventos).
-
-Cada handler chama o service da FASE 3 e devolve um FRAGMENTO de HTML (tabela ou form),
-não JSON. Padrão único por recurso, despachado pelo path param `recurso`.
-"""
+"""Parciais HTMX de CRUD (alunos, docentes, preceptores, afastamentos, locais, eventos)."""
 from __future__ import annotations
 
 import json
@@ -77,11 +73,7 @@ def _match(q: str, *campos) -> bool:
 
 
 def _parse_preceptor(valor: str | None) -> tuple[str | None, int | None]:
-    """Select único "tipo:id" → par (preceptor_tipo, preceptor_id). Vazio = sem preceptor.
-
-    O preceptor é uma FK polimórfica ('externo' → preceptores, 'docente' → docentes), então
-    o form manda os dois juntos num só campo para nunca gravar metade do par.
-    """
+    """Select único "tipo:id" → par (preceptor_tipo, preceptor_id). Vazio = sem preceptor."""
     if not valor:
         return None, None
     tipo, _id = valor.split(":", 1)
@@ -94,12 +86,7 @@ def _pill(txt: str, cor: str) -> str:
 
 
 def _toggle_passagem(local) -> Markup:
-    """Coluna Sim/Não clicável da passagem de grupo (padrão do toggle de prioridade).
-
-    Passagem = último encontro de um grupo é o 1º do próximo, então o passo entre grupos
-    recua 1 dia e mais grupos cabem no ciclo (§4). Sendo 1 clique, a comissão compara o
-    efeito na hora, sem abrir o modal do local.
-    """
+    """Coluna Sim/Não clicável da passagem de grupo (padrão do toggle de prioridade)."""
     on = bool(local.passagem_grupo)
     return Markup(
         f'<button class="badge {"b-concluida" if on else "b-neutral"}" style="cursor:pointer;border:0"'
@@ -110,11 +97,28 @@ def _toggle_passagem(local) -> Markup:
     )
 
 
-def label_area(area, areas_map) -> str:
-    """Rótulo "Mãe - Sub" para sub-áreas (espelha nomeComMae do versao_2); simples = nome.
+def _toggle_intensivo(local, familia: list, irmaos: int, editavel: bool) -> Markup:
+    """Coluna do grupo intensivo: um grupo só faz todos os dias do local na semana."""
+    titulo = ("Grupo intensivo: um grupo só faz todos estes dias na mesma semana, "
+              "termina mais cedo e libera o local antes para o próximo grupo.")
+    if familia:
+        dias = " + ".join(rotulo(m.dia_semana)[:3] for m in familia)
+        if not editavel:
+            return Markup(f'<span class="badge b-concluida" title="{titulo}">{dias}</span>')
+        return Markup(
+            f'<button class="badge b-concluida" style="cursor:pointer;border:0"'
+            f' hx-post="/ui/locais/{local.id}/intensivo" hx-target="#tbody-locais" hx-swap="innerHTML"'
+            f' title="{titulo} Clique para desligar.">{dias}</button>')
+    if not irmaos or not editavel:
+        return Markup('<span class="dim">—</span>')
+    return Markup(
+        f'<button class="badge b-neutral" style="cursor:pointer;border:0"'
+        f' hx-post="/ui/locais/{local.id}/intensivo" hx-target="#tbody-locais" hx-swap="innerHTML"'
+        f' title="{titulo} Clique para ligar com os outros {irmaos + 1} dias deste local.">Não</button>')
 
-    Alias do helper do serviço — mantido porque vários módulos de UI já importam este nome.
-    """
+
+def label_area(area, areas_map) -> str:
+    """Rótulo "Mãe - Sub" para sub-áreas (espelha nomeComMae do versao_2); simples = nome."""
     return area_service.nome_completo(area, areas_map)
 
 
@@ -124,7 +128,6 @@ def _area_pill(nome: str, cor: str | None) -> Markup:
                   f'<span class="dt" style="background:{c}"></span>{escape(nome)}</span>')
 
 
-# Paleta de cores auto-atribuídas a áreas novas (o form do versao_2 não tem seletor de cor).
 _PALETA_AREA = ["#14b8a6", "#0ea5e9", "#f97316", "#8b5cf6", "#ec4899",
                 "#f43f5e", "#eab308", "#10b981", "#6366f1", "#06b6d4"]
 
@@ -139,12 +142,17 @@ _IC_CALOFF = ('<span class="ic"><svg viewBox="0 0 24 24" width="1em" height="1em
               'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
               '<path d="M8 2v4M16 2v4M3 10h18"/><rect x="3" y="4" width="18" height="18" rx="2"/>'
               '<path d="m9 15 6 -6"/></svg></span>')
+_IC_COPIA = ('<span class="ic"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+             'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+             '<rect x="9" y="9" width="12" height="12" rx="2"/>'
+             '<path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></span>')
 
 
-# ----------------------------- Linhas (tabela) -----------------------------
-def dados_tabela(db: Session, recurso: str, q: str | None = None) -> dict:
+def dados_tabela(db: Session, recurso: str, q: str | None = None,
+                 inativos: bool = False) -> dict:
     """(colunas, itens, del_acao) para a página e o parcial de busca."""
     itens: list[dict] = []
+    extra: dict = {}
     if recurso == "docentes":
         colunas = ["Nome", "E-mail", "Status"]
         for d in docente_service.listar(db):
@@ -188,10 +196,28 @@ def dados_tabela(db: Session, recurso: str, q: str | None = None) -> dict:
         from app.models.escala import Alocacao
         from app.models.local import IndisponibilidadeLocal
         colunas = ["Área", "Campo / Docente", "Unidade", "Quando", "Encontros",
-                   "Passagem", "Ocupação", "Status"]
+                   "Passagem", "Intensivo", "Ocupação", "Status"]
         areas = {a.id: a for a in db.scalars(select(Area)).all()}
         docs = {d.id: d.nome for d in db.scalars(select(Docente)).all()}
-        for l in local_service.listar(db):
+        todos = local_service.listar(db)
+        extra = {"inativos_n": sum(1 for l in todos if not l.ativo), "mostrar_inativos": inativos}
+        from app.models.enums import StatusCiclo
+        from app.services.motor.calendario import IDX_DIA
+        ciclo_atual = common.get_ciclo_ativo(db)
+        no_bootstrap = ciclo_atual is not None and ciclo_atual.status == StatusCiclo.rascunho
+        familias: dict[int, list] = {}
+        dias_campo: dict[tuple, int] = {}
+        for l in todos:
+            if l.intensivo_ancora_id is not None:
+                familias.setdefault(l.intensivo_ancora_id, []).append(l)
+            if l.ativo:
+                k = (l.area_id, (l.unidade or "").strip().lower(), l.campo.strip().lower())
+                dias_campo[k] = dias_campo.get(k, 0) + 1
+        for fam in familias.values():
+            fam.sort(key=lambda m: (IDX_DIA[m.dia_semana], m.id))
+        for l in todos:
+            if not l.ativo and not inativos:
+                continue
             ar = areas.get(l.area_id)
             an = label_area(ar, areas) if ar else "?"
             if not _match(q, l.campo, an, l.dia_semana.value, rotulo(l.dia_semana)):
@@ -210,14 +236,32 @@ def dados_tabela(db: Session, recurso: str, q: str | None = None) -> dict:
             status = _pill("ativo", "var(--st-concluida)") if l.ativo else _pill("inativo", "var(--st-interrompida)")
             if indisp:
                 status += " " + _pill(f"{indisp} indisp.", "var(--st-risco)")
+            if not l.ativo:
+                itens.append({"id": l.id, "inativo": True, "editavel": False, "cells": [
+                    _area_pill(an, ar.cor if ar else None), Markup(campo),
+                    escape(l.unidade or "—"),
+                    f"{rotulo(l.dia_semana)} · {rotulo(l.turno)} · {l.hora_inicio.strftime('%H:%M')}–{l.hora_fim.strftime('%H:%M')}",
+                    Markup(f"<b>{l.numero_encontros}</b> <span class='dim'>enc.</span>"),
+                    "—", "—", f"{uso}/{l.capacidade} vagas", Markup(status)],
+                    "acoes_html": Markup(
+                        f'<button class="btn btn-secondary btn-sm" hx-post="/ui/locais/{l.id}/reativar"'
+                        f' hx-target="#tbody-locais" hx-swap="innerHTML">Reativar</button>')})
+                continue
             acoes = (f'<button class="icon-btn" title="Indisponibilidade" hx-get="/ui/locais/{l.id}/indisponibilidade"'
-                     f' hx-target="#modal-root" hx-swap="innerHTML">{_IC_CALOFF}</button>')
+                     f' hx-target="#modal-root" hx-swap="innerHTML">{_IC_CALOFF}</button>'
+                     f'<button class="icon-btn" title="Duplicar para outro dia" hx-get="/ui/locais/{l.id}/duplicar"'
+                     f' hx-target="#modal-root" hx-swap="innerHTML">{_IC_COPIA}</button>')
             itens.append({"id": l.id, "cells": [
                 _area_pill(an, ar.cor if ar else None), Markup(campo),
                 escape(l.unidade or "—"),
                 f"{rotulo(l.dia_semana)} · {rotulo(l.turno)} · {l.hora_inicio.strftime('%H:%M')}–{l.hora_fim.strftime('%H:%M')}",
                 Markup(f"<b>{l.numero_encontros}</b> <span class='dim'>enc.</span>"),
                 _toggle_passagem(l),
+                _toggle_intensivo(
+                    l, familias.get(l.intensivo_ancora_id, []),
+                    dias_campo.get((l.area_id, (l.unidade or "").strip().lower(),
+                                    l.campo.strip().lower()), 1) - 1,
+                    no_bootstrap),
                 f"{uso}/{l.capacidade} vagas", Markup(status)], "acoes_html": Markup(acoes)})
     elif recurso == "alunos":
         colunas = ["Aluno", "Matrícula", "Sem.", "Prioridade", "Áreas"]
@@ -239,8 +283,6 @@ def dados_tabela(db: Session, recurso: str, q: str | None = None) -> dict:
             tipo = "composta" if a.composta else ("sub-área" if a.area_mae_id else "simples")
             if not _match(q, a.nome, tipo):
                 continue
-            # Item 7: pílula colorida cobrindo "Mãe - Sub" inteiro (padrão de Locais),
-            # herdando a cor da mãe quando a sub-área não tem cor própria.
             cor = a.cor or (amap[a.area_mae_id].cor if a.area_mae_id in amap else None)
             pill = _area_pill(label_area(a, amap), cor)
             prereq = " <span class='badge b-iniciar'>pré-req</span>" if a.pre_requisito else ""
@@ -248,7 +290,8 @@ def dados_tabela(db: Session, recurso: str, q: str | None = None) -> dict:
                 Markup(f"{pill}{prereq}"), f"{a.carga_exigida}h", rotulo(a.fase), tipo]})
     else:
         colunas = []
-    return {"recurso": recurso, "colunas": colunas, "itens": itens, "del_acao": META[recurso][3]}
+    return {"recurso": recurso, "colunas": colunas, "itens": itens, "del_acao": META[recurso][3],
+            **extra}
 
 
 def dados_alunos(db: Session) -> dict:
@@ -267,9 +310,9 @@ def dados_alunos(db: Session) -> dict:
     return {"fase7": fase7, "fase910": fase910}
 
 
-def _render_linhas(request: Request, db: Session, recurso: str, q: str | None = None):
+def _render_linhas(request: Request, db: Session, recurso: str, q: str | None = None,
+                   inativos: bool | None = None):
     if recurso == "alunos":
-        # bootstrap (rascunho) = seções por fase; operação (em_andamento) = tabela rica.
         from app.models.enums import StatusCiclo
         from app.routers.ui.alunos_op import ctx_op
         from app.services.common import get_ciclo_ativo
@@ -277,7 +320,9 @@ def _render_linhas(request: Request, db: Session, recurso: str, q: str | None = 
         if ciclo is not None and ciclo.status == StatusCiclo.em_andamento:
             return templates.TemplateResponse(request, "partials/alunos_op_conteudo.html", ctx_op(db))
         return templates.TemplateResponse(request, "partials/alunos_conteudo.html", dados_alunos(db))
-    ctx = dados_tabela(db, recurso, q)
+    if inativos is None:
+        inativos = request.query_params.get("inativos") in ("1", "on", "true")
+    ctx = dados_tabela(db, recurso, q, inativos=inativos)
     resp = templates.TemplateResponse(request, "partials/linhas.html", ctx)
     return resp
 
@@ -287,7 +332,6 @@ def _ok(resp, msg: str):
     return resp
 
 
-# ---- Bootstrap etapa 3: área/local re-renderizam a seção da própria etapa ----
 def _no_bootstrap(request: Request) -> bool:
     """True quando a ação foi disparada de dentro do wizard (/ui/bootstrap)."""
     return "/bootstrap" in (request.headers.get("HX-Current-URL") or "")
@@ -304,8 +348,7 @@ def _evento_recarregar(recurso: str) -> str | None:
 
 
 def _alvo_form(request: Request, recurso: str) -> str:
-    """Alvo do modal por contexto. Na etapa 3 do bootstrap NÃO existe #tbody-*,
-    então o modal aponta para o container da seção (senão o htmx nem envia o POST)."""
+    """Alvo do modal por contexto."""
     if recurso in ("areas", "locais") and _no_bootstrap(request):
         return "#bs-areas" if recurso == "areas" else "#bs-locais"
     if recurso == "eventos" and _na_pagina_eventos(request):
@@ -322,8 +365,9 @@ def _render_secao3(request: Request, db: Session, recurso: str):
 
 
 def _render_pos_mutacao(request: Request, db: Session, recurso: str):
-    """Após criar/editar área ou local: no bootstrap devolve a seção 3a/3b (atualiza
-    tabela E slots); fora dele, a tabela genérica."""
+    """Após criar/editar área ou local: no bootstrap devolve a seção 3a/3b (atualiza tabela E
+    slots); fora dele, a tabela genérica.
+    """
     if recurso in ("areas", "locais") and _no_bootstrap(request):
         return _render_secao3(request, db, recurso)
     if recurso == "eventos" and _na_pagina_eventos(request):
@@ -333,18 +377,13 @@ def _render_pos_mutacao(request: Request, db: Session, recurso: str):
     return _render_linhas(request, db, recurso)
 
 
-# ----------------------------- Form (modal) -----------------------------
 def _areas_check(db: Session, amap: dict, leaf, semestre: int, matric: dict, is_edit: bool) -> list[dict]:
-    """Checkboxes de matrícula gated por fase (§4): 7º cursa só o pré-requisito (Audiologia I);
-    9/10 cursa as demais e tem o pré-requisito desabilitado. Aluno novo já vem com TODAS as
-    áreas da sua fase pré-marcadas (7º → Audiologia I; 9/10 → todas as demais) — a comissão
-    só desmarca as exceções. Ao editar, reflete as matrículas atuais."""
+    """Checkboxes de matrícula gated por fase (§4)"""
     from app.services.common import fase_do_aluno
     fase7 = fase_do_aluno(semestre).value == "7"
     out = []
     for a in leaf:
         relevante = a.pre_requisito if fase7 else (not a.pre_requisito)
-        # aluno novo: pré-marca tudo que é da fase; ao editar: só o que já está matriculado.
         marcado = (a.id in matric) if is_edit else relevante
         out.append({
             "id": a.id, "label": label_area(a, amap), "cor": a.cor,
@@ -363,7 +402,21 @@ def _obter(db: Session, recurso: str, id_: int):
     }[recurso](db, id_)
 
 
-def _form_ctx(db: Session, recurso: str, obj, semestre_novo: int = 9) -> dict:
+def _linhas_dia(obj, enviado) -> list[dict]:
+    """Linhas de dia do form do local: a do slot em edição, as que voltaram de um envio com erro
+    (para não obrigar a redigitar o lote) ou uma linha padrão.
+    """
+    if obj is not None:
+        return [{"dia": obj.dia_semana.value, "turno": obj.turno.value,
+                 "ini": obj.hora_inicio.strftime("%H:%M"), "fim": obj.hora_fim.strftime("%H:%M")}]
+    if enviado is not None and enviado.getlist("dia_semana"):
+        return [{"dia": d, "turno": t, "ini": i, "fim": f_} for d, t, i, f_ in zip(
+            enviado.getlist("dia_semana"), enviado.getlist("turno"),
+            enviado.getlist("hora_inicio"), enviado.getlist("hora_fim"))]
+    return [{"dia": "segunda", "turno": "manha", "ini": "08:00", "fim": "12:00"}]
+
+
+def _form_ctx(db: Session, recurso: str, obj, semestre_novo: int = 9, enviado=None) -> dict:
     ctx: dict = {"obj": obj, "erro": ""}
     if recurso == "eventos":
         ctx["tipos"] = opcoes_enum(TipoEvento)
@@ -374,34 +427,32 @@ def _form_ctx(db: Session, recurso: str, obj, semestre_novo: int = 9) -> dict:
         ctx["tipos"] = opcoes_enum(TipoAfastamento)
     elif recurso == "areas":
         ctx["fases"] = [(FaseArea._9_10.value, "9º/10º (demais)"), (FaseArea._7.value, "7º (mini-ciclo)")]
-        # sub-áreas geridas inline ao editar QUALQUER área (vira composta ao ganhar sub-áreas).
         subs = []
         if obj is not None:
-            subs = db.scalars(select(Area).where(Area.area_mae_id == obj.id).order_by(Area.nome)).all()
+            subs = db.scalars(select(Area).where(
+                Area.area_mae_id == obj.id, Area.ativa.is_(True)).order_by(Area.nome)).all()
         ctx["subs"] = subs
         ctx["subs_soma"] = sum(s.carga_exigida for s in subs)
+        if obj is not None and obj.area_mae_id:
+            ctx["maes"] = [("", "Nenhuma (vira área simples)")] + [
+                (a.id, a.nome) for a in area_service.listar(db)
+                if a.area_mae_id is None and a.id != obj.id]
     elif recurso in ("locais", "alunos"):
-        leaf = db.scalars(select(Area).where(Area.composta.is_(False)).order_by(Area.nome)).all()
+        leaf = area_service.listar_leaf(db)
         ctx["areas"] = [(a.id, a.nome) for a in leaf]
         if recurso == "alunos":
             from app.models.local import Local
             from app.models.enums import StatusCiclo
             from app.services.common import fase_do_aluno, get_ciclo_ativo
             ciclo = get_ciclo_ativo(db)
-            # Prioridade só faz sentido no bootstrap (marcar+arrastar na montagem);
-            # no dia a dia (em_andamento) o checkbox some (item UI).
             ctx["is_bootstrap"] = bool(ciclo and ciclo.status == StatusCiclo.rascunho)
             amap = {a.id: a for a in db.scalars(select(Area)).all()}
             matric = {m.area_id: m.status for m in obj.matriculas} if obj else {}
             sem = obj.semestre if obj else semestre_novo
             ctx["semestre_default"] = sem
-            # matrículas gated por fase (7º → só Audiologia I; 9/10 → Audiologia I desabilitada)
             ctx["areas_check"] = _areas_check(db, amap, leaf, sem, matric, obj is not None)
-            # restrições: locais agrupados por área (leaf); disponível = marcado (padrão)
             bloq = {r.local_id for r in obj.restricoes_local} if obj else set()
             locs = db.scalars(select(Local).where(Local.ciclo_id == ciclo.id, Local.ativo.is_(True)).order_by(Local.campo)).all() if ciclo else []
-            # item 9: aluno do mini-ciclo (7º) só cursa o pré-requisito (Audiologia I) →
-            # mostra apenas a disponibilidade dos locais dessa área (leaf ou sub-área dela).
             if fase_do_aluno(sem).value == "7":
                 prereq = {a.id for a in amap.values() if a.pre_requisito}
                 prereq |= {a.id for a in amap.values() if a.area_mae_id in prereq}
@@ -415,12 +466,17 @@ def _form_ctx(db: Session, recurso: str, obj, semestre_novo: int = 9) -> dict:
                                     "turno": rotulo(l.turno), "disponivel": l.id not in bloq})
             ctx["restr_areas"] = list(grupos.values())
         if recurso == "locais":
+            ctx["linhas_dia"] = _linhas_dia(obj, enviado)
+            from app.models.enums import StatusCiclo
+            _cic = common.get_ciclo_ativo(db)
+            ctx["no_bootstrap"] = _cic is not None and _cic.status == StatusCiclo.rascunho
+            ctx["familia"] = local_service.familia(db, obj) if obj is not None else []
+            ctx["v"] = {k: enviado.get(k) for k in enviado.keys()} if obj is None and enviado else {}
+            if obj is None and enviado:
+                ctx["v"]["passagem_grupo"] = "passagem_grupo" in enviado
             ctx["dias"] = opcoes_enum(DiaSemana)
             ctx["turnos"] = opcoes_enum(Turno)
-            # item 7: docentes já revisados nas etapas anteriores (select "Docente responsável")
             ctx["docentes"] = [(d.id, d.nome) for d in docente_service.listar(db, incluir_inativos=False)]
-            # Preceptor de campo no MESMO form (opções "tipo:id" — FK polimórfica).
-            # Sem ele o validador de locais subestima a cobertura do slot (§4/§8.3).
             ctx["preceptores"] = (
                 [(f"externo:{p.id}", f"{p.nome} (externo)")
                  for p in preceptor_service.listar(db, incluir_inativos=False)]
@@ -429,17 +485,19 @@ def _form_ctx(db: Session, recurso: str, obj, semestre_novo: int = 9) -> dict:
             )
             ctx["preceptor_atual"] = (
                 f"{obj.preceptor_tipo}:{obj.preceptor_id}"
-                if obj is not None and obj.preceptor_tipo and obj.preceptor_id else ""
+                if obj is not None and obj.preceptor_tipo and obj.preceptor_id
+                else ctx["v"].get("preceptor", "")
             )
     return ctx
 
 
-def _render_form(request: Request, db: Session, recurso: str, obj, erro: str = "", semestre_novo: int = 9):
-    ctx = _form_ctx(db, recurso, obj, semestre_novo=semestre_novo)
+def _render_form(request: Request, db: Session, recurso: str, obj, erro: str = "",
+                 semestre_novo: int = 9, enviado=None):
+    ctx = _form_ctx(db, recurso, obj, semestre_novo=semestre_novo, enviado=enviado)
     ctx["erro"] = erro
     ctx["target"] = _alvo_form(request, recurso)
     resp = templates.TemplateResponse(request, FORM_TEMPLATE[recurso], ctx)
-    if erro:  # re-render dentro do modal (não na tabela)
+    if erro:
         resp.headers["HX-Retarget"] = "#modal-root"
         resp.headers["HX-Reswap"] = "innerHTML"
     return resp
@@ -457,7 +515,7 @@ def alunos_matriculas_check(request: Request, semestre: int = 9, aluno_id: int |
                             db: Session = Depends(get_db)):
     """Re-render reativo dos checkboxes de matrícula quando o semestre muda no form."""
     amap = {a.id: a for a in db.scalars(select(Area)).all()}
-    leaf = db.scalars(select(Area).where(Area.composta.is_(False)).order_by(Area.nome)).all()
+    leaf = area_service.listar_leaf(db)
     obj = aluno_service.obter_model(db, aluno_id) if aluno_id else None
     matric = {m.area_id: m.status for m in obj.matriculas} if obj else {}
     checks = _areas_check(db, amap, leaf, semestre, matric, obj is not None)
@@ -475,19 +533,9 @@ def linhas(recurso: str, request: Request, q: str = "", db: Session = Depends(ge
     return _render_linhas(request, db, recurso, q)
 
 
-# ----------------------------- Sub-áreas inline (edição de área composta) -----------------------------
 def _sincronizar_composta(db: Session, mae_id: int) -> None:
-    """Uma área é composta SSE tem ≥1 sub-área (regra do §3 — composta derivada).
-
-    COMMITA a flag: como `ctx_areas` decide simples/composta por `Area.composta`, um
-    flush-sem-commit era revertido no fim do request e a área nunca aparecia como
-    composta (a sub-área "sumia" do passo 3a) — causa do bug de "não reflete ao salvar".
-    """
-    mae = db.get(Area, mae_id)
-    if mae is None:
-        return
-    tem_sub = db.scalar(select(func.count()).select_from(Area).where(Area.area_mae_id == mae_id)) or 0
-    mae.composta = tem_sub > 0
+    """Composta e CH da mãe derivam das sub-áreas ofertadas (`area.recalcular_mae`)."""
+    area_service.recalcular_mae(db, mae_id)
     common.commit(db, "Não foi possível atualizar a área composta.")
 
 
@@ -500,13 +548,13 @@ def area_add_subarea(mae_id: int, request: Request, sub_nome: str = Form(""),
         try:
             area_service.criar(db, AreaCreate(nome=sub_nome.strip(), carga_exigida=sub_carga,
                                               fase=mae.fase, cor=mae.cor, area_mae_id=mae_id, composta=False))
-            _sincronizar_composta(db, mae_id)  # ganhou sub-área → vira composta
+            _sincronizar_composta(db, mae_id)
         except DomainError as e:
-            erro = e.mensagem  # nome duplicado etc. — mostra o motivo no modal
+            erro = e.mensagem
     else:
         erro = "Informe o nome da sub-área e uma carga horária maior que zero."
     resp = _render_form(request, db, "areas", area_service.obter(db, mae_id), erro=erro)
-    resp.headers["HX-Trigger"] = json.dumps({"recarregar-areas": True})  # reflete na etapa 3a
+    resp.headers["HX-Trigger"] = json.dumps({"recarregar-areas": True})
     return resp
 
 
@@ -518,18 +566,82 @@ def area_del_subarea(sub_id: int, request: Request, db: Session = Depends(get_db
     try:
         area_service.remover(db, sub_id)
         if mae_id:
-            _sincronizar_composta(db, mae_id)  # perdeu a última sub-área → volta a simples
+            _sincronizar_composta(db, mae_id)
     except DomainError as e:
-        # Tem locais/matrículas dependentes: não dá pra excluir. Surfaça o motivo
-        # no modal em vez de re-renderizar idêntico (parecia "botão não funciona").
         erro = e.mensagem
     mae = area_service.obter(db, mae_id) if mae_id else None
     resp = _render_form(request, db, "areas", mae, erro=erro)
-    resp.headers["HX-Trigger"] = json.dumps({"recarregar-areas": True})  # reflete na etapa 3a
+    resp.headers["HX-Trigger"] = json.dumps({"recarregar-areas": True, "recarregar-locais": True})
     return resp
 
 
-# ----------------------------- Salvar (criar/editar) -----------------------------
+_GATILHOS_OFERTA = {"recarregar-areas": True, "recarregar-locais": True}
+
+
+@router.get("/areas/{area_id}/remover")
+def area_remover_confirmar(area_id: int, request: Request, db: Session = Depends(get_db)):
+    """Modal de confirmação com o IMPACTO (sub-áreas, locais, matrículas, grupos)."""
+    return templates.TemplateResponse(request, "partials/remover_area_modal.html",
+                                      {"impacto": area_service.impacto_remocao(db, area_id), "erro": ""})
+
+
+@router.delete("/areas/{area_id}/do-ciclo")
+def area_remover_do_ciclo(area_id: int, request: Request, db: Session = Depends(get_db)):
+    """Executa a remoção. Sub-área volta para o modal da mãe (onde costuma ser removida)"""
+    from fastapi import Response
+    area = area_service.obter(db, area_id)
+    mae_id, nome = area.area_mae_id, area.nome
+    try:
+        imp = area_service.remover(db, area_id)
+    except DomainError as e:
+        return templates.TemplateResponse(request, "partials/remover_area_modal.html", {
+            "impacto": area_service.impacto_remocao(db, area_id), "erro": e.mensagem})
+    partes = [f"{imp.locais} " + ("local" if imp.locais == 1 else "locais")]
+    if imp.matriculas:
+        partes.append(f"{imp.matriculas} matrícula" + ("s" if imp.matriculas != 1 else "")
+                      + " cancelada" + ("s" if imp.matriculas != 1 else ""))
+    msg = f"{nome} removida deste ciclo ({', '.join(partes)})."
+    gatilhos = {**_GATILHOS_OFERTA, "toast": {"msg": msg, "tipo": "success"}}
+    if mae_id and db.get(Area, mae_id) is not None:
+        resp = _render_form(request, db, "areas", area_service.obter(db, mae_id))
+    else:
+        resp = Response(status_code=200)
+        gatilhos["fechar-modal"] = True
+    resp.headers["HX-Trigger"] = json.dumps(gatilhos)
+    return resp
+
+
+@router.post("/areas/{area_id}/trazer-de-volta")
+def area_trazer_de_volta(area_id: int, db: Session = Depends(get_db)):
+    from fastapi import Response
+    area = area_service.trazer_de_volta(db, area_id)
+    resp = Response(status_code=204)
+    resp.headers["HX-Trigger"] = json.dumps({**_GATILHOS_OFERTA, "toast": {
+        "msg": f"{area.nome} voltou para a oferta. Cadastre os locais dela neste ciclo.",
+        "tipo": "success"}})
+    return resp
+
+
+def _dias_do_form(form) -> list[dict]:
+    """Linhas de dia do form do local (campos repetidos: um valor por linha)."""
+    dias, turnos = form.getlist("dia_semana"), form.getlist("turno")
+    inicios, fins = form.getlist("hora_inicio"), form.getlist("hora_fim")
+    if not dias:
+        raise DomainError("Informe ao menos um dia da semana.")
+    if not (len(dias) == len(turnos) == len(inicios) == len(fins)):
+        raise DomainError("Formulário incompleto: confira os dias da semana.")
+    linhas = []
+    for i, (dia, turno, ini, fim) in enumerate(zip(dias, turnos, inicios, fins), start=1):
+        prefixo = f"Dia {i}: " if len(dias) > 1 else ""
+        if not ini or not fim:
+            raise DomainError(f"{prefixo}informe o início e o fim.")
+        hi, hf = time.fromisoformat(ini), time.fromisoformat(fim)
+        if hf <= hi:
+            raise DomainError(f"{prefixo}o fim deve ser depois do início.")
+        linhas.append({"dia_semana": dia, "turno": turno, "hora_inicio": hi, "hora_fim": hf})
+    return linhas
+
+
 def _salvar(db: Session, recurso: str, form, edit_id: int | None):
     """Chama o service da FASE 3. Levanta DomainError/ValueError em caso de problema."""
     g = form.get
@@ -558,47 +670,42 @@ def _salvar(db: Session, recurso: str, form, edit_id: int | None):
             docente_id=docente_id, preceptor_id=preceptor_id, tipo=g("tipo"),
             motivo=g("motivo") or None, data_inicio=g("data_inicio"), data_retorno=g("data_retorno")))
     elif recurso == "locais":
-        hi = time.fromisoformat(g("hora_inicio"))
-        hf = time.fromisoformat(g("hora_fim"))
-        # item 4: horas/encontro NÃO é mais campo — deriva da janela do turno (fim − início).
-        horas_sessao = round(((hf.hour * 60 + hf.minute) - (hi.hour * 60 + hi.minute)) / 60, 2)
-        doc = g("docente_id")  # item 7: docente responsável escolhido no form
-        # Espelho manda: nº de encontros é o campo principal; a carga total é DERIVADA
-        # (encontros × horas/encontro), não é mais digitada.
+        doc = g("docente_id")
         enc = int(g("numero_encontros"))
-        carga = max(1, round(enc * horas_sessao))
-        # Preceptor de campo (opcional) no próprio form do slot: a cobertura completa aqui
-        # é o que faz o validador de locais dizer a verdade sobre as datas viáveis.
         prec_tipo, prec_id = _parse_preceptor(form.get("preceptor"))
-        payload = dict(area_id=int(g("area_id")), campo=g("campo"), unidade=g("unidade") or None,
-                       dia_semana=g("dia_semana"), turno=g("turno"),
-                       hora_inicio=hi, hora_fim=hf,
-                       capacidade=int(g("capacidade")), carga_horaria=carga,
-                       horas_sessao=horas_sessao, docente_id=int(doc) if doc else None,
-                       preceptor_tipo=prec_tipo, preceptor_id=prec_id,
-                       numero_encontros=enc,
-                       passagem_grupo="passagem_grupo" in form)
+        comum = dict(area_id=int(g("area_id")), campo=g("campo"), unidade=g("unidade") or None,
+                     capacidade=int(g("capacidade")), docente_id=int(doc) if doc else None,
+                     preceptor_tipo=prec_tipo, preceptor_id=prec_id,
+                     numero_encontros=enc, passagem_grupo="passagem_grupo" in form)
+        slots = []
+        for dia in _dias_do_form(form):
+            hi, hf = dia["hora_inicio"], dia["hora_fim"]
+            horas_sessao = round(((hf.hour * 60 + hf.minute) - (hi.hour * 60 + hi.minute)) / 60, 2)
+            slots.append({**comum, **dia, "horas_sessao": horas_sessao,
+                          "carga_horaria": max(1, round(enc * horas_sessao))})
         if edit_id:
-            local_service.atualizar(db, edit_id, LocalUpdate(**payload))
+            local_service.atualizar(db, edit_id, LocalUpdate(**slots[0]))
         else:
-            local_service.criar(db, LocalCreate(**payload))
+            local_service.criar_varios(db, [LocalCreate(**s) for s in slots],
+                                       intensivo="intensivo" in form)
     elif recurso == "areas":
         carga = int(g("carga_exigida") or g("carga_horaria") or 0)
         if edit_id:
-            # composta, cor e area_mae são derivados/preservados — não vêm do form.
+            extra = {}
+            if "area_mae_id" in form:
+                extra["area_mae_id"] = int(g("area_mae_id")) if g("area_mae_id") else None
+            if carga > 0:
+                extra["carga_exigida"] = carga
             area_service.atualizar(db, edit_id, AreaUpdate(
-                nome=g("nome"), carga_exigida=carga, fase=g("fase"),
-                pre_requisito="pre_requisito" in form))
+                nome=g("nome"), fase=g("fase"),
+                pre_requisito="pre_requisito" in form, **extra))
             area_id = edit_id
         else:
-            # área nova nasce SIMPLES (vira composta ao ganhar sub-áreas); cor automática.
             nova = area_service.criar(db, AreaCreate(
                 nome=g("nome"), carga_exigida=carga, fase=g("fase"),
                 pre_requisito="pre_requisito" in form, composta=False,
                 area_mae_id=None, cor=_proxima_cor_area(db)))
             area_id = nova.id
-        # Item 1: sub-área digitada no form é persistida pelo Salvar principal (antes era
-        # descartada — só o botão secundário "Salvar sub-área" a criava).
         sub_nome = (g("sub_nome") or "").strip()
         sub_carga = int(g("sub_carga") or 0)
         if sub_nome and sub_carga > 0:
@@ -608,13 +715,12 @@ def _salvar(db: Session, recurso: str, form, edit_id: int | None):
                     nome=sub_nome, carga_exigida=sub_carga, fase=mae.fase, cor=mae.cor,
                     area_mae_id=area_id, composta=False))
             except DomainError:
-                pass  # nome duplicado etc. — não quebra o Salvar da área
-        _sincronizar_composta(db, area_id)  # reflete composta (com commit)
+                pass
+        _sincronizar_composta(db, area_id)
     elif recurso == "alunos":
         from app.models.local import Local
         from app.services.common import get_ciclo_ativo
         areas = [int(a) for a in form.getlist("area")]
-        # restrições invertidas (versao_2): marcados = DISPONÍVEIS; blocklist = os NÃO marcados
         disp = {int(x) for x in form.getlist("disp")}
         ciclo = get_ciclo_ativo(db)
         ativos = db.scalars(select(Local).where(Local.ciclo_id == ciclo.id, Local.ativo.is_(True))).all() if ciclo else []
@@ -649,7 +755,8 @@ async def criar(recurso: str, request: Request, db: Session = Depends(get_db)):
         _salvar(db, recurso, form, None)
     except (DomainError, ValidationError, ValueError) as exc:
         obj = _obter(db, recurso, int(form["id"])) if form.get("id") else None
-        return _render_form(request, db, recurso, obj, _mensagem_erro(exc))
+        enviado = form if recurso == "locais" and obj is None else None
+        return _render_form(request, db, recurso, obj, _mensagem_erro(exc), enviado=enviado)
     return _ok(_render_pos_mutacao(request, db, recurso), "Registro criado.")
 
 
@@ -676,16 +783,15 @@ def remover(recurso: str, id_: int, request: Request, db: Session = Depends(get_
     elif recurso == "alunos":
         aluno_service.remover(db, id_); msg = "Aluno removido."
     elif recurso == "areas":
-        area_service.remover(db, id_); msg = "Área removida."
+        area_service.remover(db, id_); msg = "Área removida deste ciclo."
     else:
         raise DomainError("Ação de remoção não disponível para este recurso.")
-    # No bootstrap (etapa 3b) o botão de lixeira aponta para #tbody-locais; devolver 204 e
-    # deixar o container #bs-locais se re-renderizar via evento atualiza tabela E slots.
     if recurso in ("areas", "locais") and _no_bootstrap(request):
         from fastapi import Response
         resp = Response(status_code=204)
         resp.headers["HX-Trigger"] = json.dumps(
-            {"toast": {"msg": msg, "tipo": "success"}, _evento_recarregar(recurso): True})
+            {"toast": {"msg": msg, "tipo": "success"}, _evento_recarregar(recurso): True,
+             "recarregar-locais": True})
         return resp
     return _ok(_render_pos_mutacao(request, db, recurso), msg)
 
@@ -697,13 +803,22 @@ def toggle_prioridade(aluno_id: int, request: Request, db: Session = Depends(get
     return _ok(_render_linhas(request, db, "alunos"), "Prioridade atualizada.")
 
 
+@router.post("/locais/{local_id}/reativar")
+def local_reativar(local_id: int, request: Request, db: Session = Depends(get_db)):
+    local_service.reativar(db, local_id)
+    msg = "Local reativado."
+    if _no_bootstrap(request):
+        from fastapi import Response
+        resp = Response(status_code=204)
+        resp.headers["HX-Trigger"] = json.dumps(
+            {"toast": {"msg": msg, "tipo": "success"}, "recarregar-locais": True})
+        return resp
+    return _ok(_render_linhas(request, db, "locais", inativos=True), msg)
+
+
 @router.post("/locais/{local_id}/passagem")
 def toggle_passagem(local_id: int, request: Request, db: Session = Depends(get_db)):
-    """Liga/desliga a passagem de grupo do slot direto na tabela de locais.
-
-    Muda quantos grupos cabem no ciclo, então no bootstrap devolve 204 + `recarregar-locais`:
-    a seção inteira se re-renderiza e o validador/análise já refletem o novo número.
-    """
+    """Liga/desliga a passagem de grupo do slot direto na tabela de locais."""
     novo = not local_service.obter(db, local_id).passagem_grupo
     local_service.atualizar(db, local_id, LocalUpdate(passagem_grupo=novo))
     msg = "Passagem de grupo " + ("ativada." if novo else "desativada.")
@@ -714,6 +829,34 @@ def toggle_passagem(local_id: int, request: Request, db: Session = Depends(get_d
             {"toast": {"msg": msg, "tipo": "success"}, "recarregar-locais": True})
         return resp
     return _ok(_render_linhas(request, db, "locais"), msg)
+
+
+@router.post("/locais/{local_id}/intensivo")
+def toggle_intensivo(local_id: int, request: Request, db: Session = Depends(get_db)):
+    """Liga/desliga o grupo intensivo do local (junta todos os dias ativos do mesmo campo)."""
+    from app.services import analise_grade
+    alvo = local_service.obter(db, local_id)
+    try:
+        antes = analise_grade.medir_intensivo(db, alvo.ciclo, alvo)
+        local = local_service.alternar_intensivo(db, local_id)
+    except DomainError as exc:
+        from fastapi import Response
+        resp = Response(status_code=200)
+        resp.headers["HX-Reswap"] = "none"
+        resp.headers["HX-Trigger"] = json.dumps({"toast": {"msg": exc.mensagem, "tipo": "error"}})
+        return resp
+    depois = analise_grade.medir_intensivo(db, local.ciclo, local)
+    msg = analise_grade.frase_efeito_intensivo(local.intensivo_ancora_id is not None, antes, depois)
+    tipo = "error" if depois.get("completos", 0) < antes.get("completos", 0) else "success"
+    if _no_bootstrap(request):
+        from fastapi import Response
+        resp = Response(status_code=204)
+        resp.headers["HX-Trigger"] = json.dumps(
+            {"toast": {"msg": msg, "tipo": tipo}, "recarregar-locais": True})
+        return resp
+    resp = _render_linhas(request, db, "locais")
+    resp.headers["HX-Trigger"] = json.dumps({"toast": {"msg": msg, "tipo": tipo}})
+    return resp
 
 
 @router.post("/locais/{local_id}/config")
@@ -729,6 +872,33 @@ async def config_campo(local_id: int, request: Request, db: Session = Depends(ge
     resp = Response(status_code=204)
     resp.headers["HX-Trigger"] = json.dumps({"toast": {"msg": "Configuração salva.", "tipo": "success"}})
     return resp
+
+
+@router.get("/locais/{local_id}/duplicar")
+def local_duplicar(local_id: int, request: Request, db: Session = Depends(get_db)):
+    """Form de NOVO local já preenchido com os dados de um slot existente: é o atalho para
+    acrescentar um dia a um local que já está cadastrado. A linha de dia sugere o próximo dia da
+    semana que esse campo ainda não ocupa naquele turno.
+    """
+    base = local_service.obter(db, local_id)
+    ctx = _form_ctx(db, "locais", None)
+    ctx["v"] = {"unidade": base.unidade or "", "area_id": base.area_id,
+                "docente_id": base.docente_id or "", "campo": base.campo,
+                "numero_encontros": base.numero_encontros, "capacidade": base.capacidade,
+                "passagem_grupo": base.passagem_grupo}
+    if base.preceptor_tipo and base.preceptor_id:
+        ctx["preceptor_atual"] = f"{base.preceptor_tipo}:{base.preceptor_id}"
+    ocupados = {l.dia_semana for l in local_service.listar(db, incluir_inativos=False)
+                if l.campo == base.campo and l.area_id == base.area_id
+                and (l.unidade or "") == (base.unidade or "") and l.turno == base.turno}
+    semana = list(DiaSemana)
+    i = semana.index(base.dia_semana)
+    livre = next((d for d in semana[i + 1:] + semana[:i] if d not in ocupados), base.dia_semana)
+    ctx["linhas_dia"] = [{"dia": livre.value, "turno": base.turno.value,
+                          "ini": base.hora_inicio.strftime("%H:%M"),
+                          "fim": base.hora_fim.strftime("%H:%M")}]
+    ctx["target"] = _alvo_form(request, "locais")
+    return templates.TemplateResponse(request, FORM_TEMPLATE["locais"], ctx)
 
 
 @router.get("/locais/{local_id}/indisponibilidade")
@@ -761,5 +931,5 @@ def interromper(aluno_id: int, area_id: int, request: Request, db: Session = Dep
     from app.services import desmatricula as desmatricula_service
     desmatricula_service.desmatricular_area(db, aluno_id, area_id, None)
     resp = Response(status_code=204)
-    resp.headers["HX-Redirect"] = f"/ui/alunos/{aluno_id}"  # recarrega o detalhe
+    resp.headers["HX-Redirect"] = f"/ui/alunos/{aluno_id}"
     return resp

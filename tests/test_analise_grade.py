@@ -1,11 +1,4 @@
-"""Diagnóstico da oferta (`services/analise_grade`): validador de locais, régua de
-horários e vagas × demanda.
-
-`linha_do_tempo` é pura — recebe `SlotValidado` e não toca o banco, então é testada com
-objetos transientes. O validador e a tabela de demanda usam o banco (ciclo do seed) e por
-isso filtram pelo local/área que o teste criou: o seed já traz dezenas de slots e as
-asserções não podem depender deles.
-"""
+"""Diagnóstico da oferta (`services/analise_grade`): validador de locais, régua de horários e vagas × demanda."""
 from __future__ import annotations
 
 from datetime import time
@@ -37,7 +30,6 @@ def _slot(dia: DiaSemana, ini: time, fim: time, *, cap: int = 4, ondas: int = 1,
     )
 
 
-# ============================ Validador de locais ============================
 def test_local_que_nao_fecha_grupo_e_falha_e_sugere_o_maximo(db_session):
     """Caso do print: N do espelho acima das datas viáveis → nenhum grupo, com sugestão."""
     ciclo = f.ciclo(db_session)
@@ -56,19 +48,20 @@ def test_local_que_nao_fecha_grupo_e_falha_e_sugere_o_maximo(db_session):
 
 
 def test_slot_saudavel_nao_sugere_aumentar_encontros(db_session):
-    """14 encontros com 40 datas viáveis fecha 2 grupos; sugerir 40 faria UM grupo
-    ocupando o ciclo inteiro — menos vagas. O atalho é conserto, não otimização."""
+    """14 encontros com 40 datas viáveis fecha 2 grupos; sugerir 40 faria UM grupo ocupando o ciclo
+    inteiro — menos vagas. O atalho é conserto, não otimização.
+    """
     ciclo = f.ciclo(db_session)
-    area = f.area(db_session, carga=56)                       # 14 × 4h
+    area = f.area(db_session, carga=56)
     local = f.local(db_session, ciclo, area, horas_sessao=4.0, numero_encontros=14)
 
     val = analise_grade.validar_locais(db_session, ciclo)
     sv = {s.local.id: s for s in val["slots"]}[local.id]
     assert sv.status == "ok" and sv.causa is None
     assert sv.ondas >= 2
-    assert sv.viaveis > sv.encontros        # há folga de datas…
-    assert not sv.pode_sugerir              # …e mesmo assim não sugere nada
-    assert sv not in val["problemas"]       # nem aparece na lista da tela
+    assert sv.viaveis > sv.encontros
+    assert not sv.pode_sugerir
+    assert sv not in val["problemas"]
 
 
 def test_problemas_traz_so_o_que_precisa_de_decisao(db_session):
@@ -82,7 +75,6 @@ def test_problemas_traz_so_o_que_precisa_de_decisao(db_session):
     ids = {s.local.id for s in val["problemas"]}
     assert quebrado.id in ids and ok.id not in ids
     assert all(s.status != "ok" for s in val["problemas"])
-    # falha antes de ressalva: o que não gera grupo nenhum vem primeiro
     status = [s.status for s in val["problemas"]]
     assert status == sorted(status, key=lambda st: st != "falha")
 
@@ -121,15 +113,16 @@ def test_evento_bloqueante_derruba_datas_viaveis(db_session):
               analise_grade.validar_locais(db_session, ciclo)["slots"]}[local.id]
     assert depois.viaveis == antes.viaveis - 1
     assert depois.bloqueadas == antes.bloqueadas + 1
-    assert depois.ocorrencias == antes.ocorrencias  # ocorrências do dia não mudam
+    assert depois.ocorrencias == antes.ocorrencias
 
 
 def test_ch_abaixo_da_exigida_marca_atencao(db_session):
-    """Fecha grupo, mas com CH menor que a área exige — o alerta que o corte de encontros
-    provoca (reduzir 40→37 encontros reduz a carga cumprida)."""
+    """Fecha grupo, mas com CH menor que a área exige — o alerta que o corte de encontros provoca
+    (reduzir 40→37 encontros reduz a carga cumprida).
+    """
     ciclo = f.ciclo(db_session)
     area = f.area(db_session, carga=40)
-    local = f.local(db_session, ciclo, area, horas_sessao=4.0, numero_encontros=5)  # 20h
+    local = f.local(db_session, ciclo, area, horas_sessao=4.0, numero_encontros=5)
 
     sv = {s.local.id: s for s in
           analise_grade.validar_locais(db_session, ciclo)["slots"]}[local.id]
@@ -137,7 +130,7 @@ def test_ch_abaixo_da_exigida_marca_atencao(db_session):
     assert sv.status == "atencao" and sv.causa == "ch_abaixo"
     assert sv.ch_derivada == 20.0 and sv.ch_abaixo == 20.0
     assert "abaixo da exigida" in " ".join(sv.motivos)
-    assert not sv.pode_sugerir   # fecha grupo; encher de encontros não é o conserto
+    assert not sv.pode_sugerir
 
 
 def test_slot_sem_docente_e_falha(db_session):
@@ -151,29 +144,27 @@ def test_slot_sem_docente_e_falha(db_session):
           analise_grade.validar_locais(db_session, ciclo)["slots"]}[local.id]
     assert sv.status == "falha" and sv.causa == "sem_docente" and sv.ondas == 0
     assert "Sem docente" in " ".join(sv.motivos)
-    assert not sv.pode_sugerir   # o conserto é atribuir docente, não mexer em encontros
+    assert not sv.pode_sugerir
 
 
-# ============================ Régua de horários ============================
 def test_linha_do_tempo_empilha_sobrepostos_em_pistas():
     """Blocos que se cruzam no relógio vão para pistas diferentes (senão se cobrem)."""
     tl = analise_grade.linha_do_tempo([
         _slot(DiaSemana.quarta, time(8, 0), time(12, 0), campo="A"),
-        _slot(DiaSemana.quarta, time(10, 0), time(14, 0), campo="B"),   # sobrepõe A
-        _slot(DiaSemana.quarta, time(14, 0), time(18, 0), campo="C"),   # cabe após A
+        _slot(DiaSemana.quarta, time(10, 0), time(14, 0), campo="B"),
+        _slot(DiaSemana.quarta, time(14, 0), time(18, 0), campo="C"),
     ])
     assert tl["ini"] == 8 and tl["fim"] == 18
     dia = tl["dias"][0]
     pista = {b["slot"].local.campo: b["pista"] for b in dia["blocos"]}
-    assert pista["A"] != pista["B"]        # sobrepostos, pistas distintas
-    assert pista["C"] == pista["A"]        # C começa quando A já acabou → reaproveita
+    assert pista["A"] != pista["B"]
+    assert pista["C"] == pista["A"]
 
     a = next(b for b in dia["blocos"] if b["slot"].local.campo == "A")
-    assert a["esquerda"] == 0.0            # começa na borda esquerda (08h = início da régua)
-    assert round(a["largura"]) == 40       # 4h de 10h de régua
+    assert a["esquerda"] == 0.0
+    assert round(a["largura"]) == 40
 
 
-# ============================ Vagas × demanda ============================
 def test_capacidade_vs_demanda_antecipa_a_fila(db_session):
     ciclo = f.ciclo(db_session)
     area = f.area(db_session, carga=16)
@@ -194,7 +185,7 @@ def test_capacidade_vs_demanda_antecipa_a_fila(db_session):
 
 def test_area_com_demanda_e_sem_slot_aparece_com_saldo_negativo(db_session):
     ciclo = f.ciclo(db_session)
-    area = f.area(db_session, carga=16)   # nenhuma oferta cadastrada
+    area = f.area(db_session, carga=16)
     f.matricular(db_session, f.aluno(db_session, ciclo), area)
 
     val = analise_grade.validar_locais(db_session, ciclo)

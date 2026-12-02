@@ -1,8 +1,4 @@
-"""Serviço de usuários e primitivas de sessão (FASE 6).
-
-Complementa `test_autorizacao.py`: lá é "quem alcança o quê"; aqui é "quem é quem" —
-autenticação, hash e token, testados sem passar por HTTP.
-"""
+"""Serviço de usuários e primitivas de sessão (FASE 6)."""
 from __future__ import annotations
 
 import pytest
@@ -15,7 +11,6 @@ from app.services import usuario as su
 from tests.factories import SENHA_TESTE
 
 
-# ============================ Senha ============================
 def test_hash_nao_guarda_a_senha_e_confere():
     h = seguranca.hash_senha("segredo123")
     assert "segredo123" not in h
@@ -39,12 +34,11 @@ def test_conta_so_de_sso_nao_abre_com_senha_nenhuma(db_session):
     """`senha=None` grava um hash que nenhuma senha digitada casa."""
     u = su.criar(db_session, nome="Só SSO", email="sso@ufcspa.edu.br",
                  perfil=PerfilUsuario.aluno)
-    assert u.senha_hash                       # a coluna é NOT NULL
+    assert u.senha_hash
     for tentativa in ("", " ", "senha1234", u.email):
         assert not seguranca.senha_confere(tentativa, u.senha_hash)
 
 
-# ============================ Token ============================
 def test_token_leva_perfil_e_matricula():
     ses = seguranca.Sessao(7, "Ana Lima", "a@x", PerfilUsuario.aluno, matricula="20240007")
     volta = seguranca.ler_token(seguranca.criar_token(ses))
@@ -83,7 +77,6 @@ def test_iniciais_do_avatar():
     assert ini("  ") == "?"
 
 
-# ============================ Autenticação ============================
 def test_autentica_e_registra_o_acesso(db_session):
     u = f.usuario(db_session, PerfilUsuario.coordenacao)
     assert u.ultimo_acesso is None
@@ -116,7 +109,6 @@ def test_usuario_desativado_nao_entra(db_session):
         su.autenticar(db_session, u.email, SENHA_TESTE)
 
 
-# ============================ Cadastro ============================
 def test_email_duplicado_e_conflito(db_session):
     u = f.usuario(db_session, PerfilUsuario.aluno)
     with pytest.raises(Conflito):
@@ -132,8 +124,9 @@ def test_senha_curta_e_recusada_em_pt_br(db_session):
 
 
 def test_senha_longa_demais_para_o_bcrypt_e_recusada(db_session):
-    """bcrypt ignora o que passa de 72 bytes: aceitar em silêncio deixaria a senha do
-    usuário mais fraca do que ele pensa."""
+    """bcrypt ignora o que passa de 72 bytes: aceitar em silêncio deixaria a senha do usuário mais
+    fraca do que ele pensa.
+    """
     with pytest.raises(DomainError) as exc:
         su.criar(db_session, nome="X", email="longa@ufcspa.edu.br",
                  perfil=PerfilUsuario.coordenacao, senha="a" * 73)

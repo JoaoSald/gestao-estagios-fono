@@ -38,7 +38,7 @@ def test_remover_volta_para_fila_e_readicionar(db_session):
     r = ajuste.adicionar_da_fila(db, a1.id, g.id)
     assert r.ok
     alocs = _alocs(db, a1.id)
-    assert len(alocs) == 1 and alocs[0].travada is True  # colocação manual nasce fixa
+    assert len(alocs) == 1 and alocs[0].travada is True
 
 
 def test_mover_bloqueado_por_blocklist_sugere(db_session):
@@ -52,7 +52,7 @@ def test_mover_bloqueado_por_blocklist_sugere(db_session):
     f.bloquear_local(db, a1, loc2)
     escala.gerar_escala(db, c)
 
-    g_orig = _grupo_do_aluno(db, a1.id)                       # em loc1 (loc2 bloqueado)
+    g_orig = _grupo_do_aluno(db, a1.id)
     g_dest = db.scalars(select(Grupo).where(Grupo.local_id == loc2.id).order_by(Grupo.onda)).first()
     r = ajuste.mover(db, a1.id, g_orig.id, g_dest.id)
     assert not r.ok

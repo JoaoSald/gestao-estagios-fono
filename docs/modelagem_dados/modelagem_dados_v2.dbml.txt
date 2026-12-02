@@ -277,6 +277,7 @@ Table locais [headercolor: #e67e22] {
   numero_encontros  int            [not null, note: 'Nº de encontros do cenário = teto(carga_horaria / horas_sessao). TOTAL fixo do contador; o motor agenda exatamente esse nº de sessões.']
   passagem_grupo    boolean        [not null, default: false, note: 'PASSAGEM DE GRUPO: se true, o último encontro de um grupo é o primeiro do próximo (1 dia de sobreposição). Na cascata de grupos, a onda seguinte começa no último dia da anterior; se false, começa depois.']
   ativo             boolean        [not null, default: true]
+  intensivo_ancora_id int          [ref: > locais.id, note: 'GRUPO INTENSIVO: os dias da família (inclusive a âncora) apontam para a âncora; um grupo só faz todos esses dias na mesma semana. Grupos e alocações moram na âncora. Nulo = slot comum.']
 
   Note: 'Cenário de prática (SLOT) de um ciclo. Desativar em andamento dispara remanejo. COBERTURA: para um encontro acontecer numa data basta que UM dos responsáveis do local (docente OU preceptor de campo) esteja disponível; o encontro só cai quando docente E preceptor estiverem afastados ao mesmo tempo. Local sem preceptor (preceptor_id null) depende só do docente.'
 }

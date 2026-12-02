@@ -22,16 +22,10 @@ if TYPE_CHECKING:
 
 
 class Afastamento(Base):
-    """Ausência (férias/licença/outro) de UMA pessoa: docente OU preceptor.
-
-    Exatamente uma das FKs (docente_id / preceptor_id) é preenchida (CHECK XOR).
-    Quando o preceptor de um local é um docente, a ausência dele é registrada
-    como afastamento de docente.
-    """
+    """Ausência (férias/licença/outro) de UMA pessoa: docente OU preceptor."""
     __tablename__ = "afastamentos"
     __table_args__ = (
         CheckConstraint("data_retorno >= data_inicio", name="ck_afast_datas"),
-        # Exatamente uma pessoa: docente XOR preceptor.
         CheckConstraint(
             "(docente_id IS NOT NULL) <> (preceptor_id IS NOT NULL)",
             name="ck_afast_pessoa",
@@ -71,7 +65,6 @@ class Evento(Base):
     )
     data_inicio: Mapped[date] = mapped_column(Date, nullable=False)
     data_fim: Mapped[date] = mapped_column(Date, nullable=False)
-    # Regra "evento de Linguagem não bloqueia" vira atributo, sem hardcode.
     bloqueia_estagio: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
     )

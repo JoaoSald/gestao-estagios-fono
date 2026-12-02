@@ -1,15 +1,4 @@
-"""Persistência do molde preenchido (grade-primeiro).
-
-Grava o resultado do motor nas tabelas de saída:
-- `grupos`  = TODAS as caixas do molde (inclusive vazias), com o período da onda;
-- `grupo_alunos` = ocupantes (com `fixado` para os pins);
-- `alocacoes` + `sessoes` = a escala concreta de cada ocupante (exatamente N sessões, as
-  datas reais da caixa; ocupantes de uma caixa compartilham as mesmas datas — fonte única).
-
-Os PINS (§5 — rascunho manual) são capturados como tuplas (aluno, local, onda) ANTES de qualquer
-wipe (ver `capturar_pins`), re-aplicados pelo orquestrador e re-persistidos como `fixado`
-— assim o ajuste manual e a montagem sobrevivem à regeração.
-"""
+"""Persistência do molde preenchido (grade-primeiro)."""
 from __future__ import annotations
 
 from datetime import date
@@ -23,6 +12,7 @@ from app.models.aluno import Aluno, Matricula
 from app.models.ciclo import Ciclo
 from app.models.enums import StatusAlocacao, StatusGrupo, StatusSessao
 from app.models.escala import Alocacao, Grupo, GrupoAluno, Sessao
+from app.services.motor.calendario import horas_sessao
 from app.services.motor.molde import Caixa
 
 
@@ -39,11 +29,7 @@ def _onda_do_aluno_no_local(db: Session, ciclo_id: int, aluno_id: int, local_id:
 
 
 def capturar_pins(db: Session, ciclo: Ciclo) -> list[tuple[int, int, int]]:
-    """Coleta os assentos manuais a preservar: (aluno_id, local_id, onda). Dedup por (aluno, local).
-
-    Fontes: `grupo_alunos.fixado` (montagem e ajuste manual) e `alocacoes.travada`
-    (alocação manual). Chamar ANTES de apagar grupos/alocações.
-    """
+    """Coleta os assentos manuais a preservar: (aluno_id, local_id, onda). Dedup por (aluno, local)."""
     pins: list[tuple[int, int, int]] = []
     visto: set[tuple[int, int]] = set()
 
@@ -75,9 +61,21 @@ def capturar_pins(db: Session, ciclo: Ciclo) -> list[tuple[int, int, int]]:
     return pins
 
 
+def _gravar_sessoes(db: Session, alocacao_id: int, caixa: Caixa, hoje: date) -> None:
+    """As N sessões da alocação, uma por data da caixa."""
+    for d in caixa.datas:
+        lo = caixa.local_em(d)
+        db.add(Sessao(
+            alocacao_id=alocacao_id, data=d,
+            hora_inicio=lo.hora_inicio, hora_fim=lo.hora_fim,
+            horas=Decimal(str(round(horas_sessao(lo), 2))),
+            status=StatusSessao.cumprida if d < hoje else StatusSessao.prevista,
+        ))
+
+
 def _apagar_grupos(db: Session, ciclo: Ciclo) -> None:
     for g in db.scalars(select(Grupo).where(Grupo.ciclo_id == ciclo.id)).all():
-        db.delete(g)  # cascade grupo_alunos
+        db.delete(g)
     db.flush()
 
 
@@ -87,7 +85,7 @@ def _apagar_alocacoes(db: Session, ciclo: Ciclo) -> None:
         .where(Aluno.ciclo_id == ciclo.id)
     ).all()
     for a in alocs:
-        db.delete(a)  # cascade sessoes
+        db.delete(a)
     db.flush()
 
 
@@ -112,11 +110,7 @@ def _gravar_grupos(db: Session, ciclo: Ciclo, caixas: list[Caixa], hoje: date) -
 
 
 def materializar_molde_vazio(db: Session, ciclo: Ciclo, ctx) -> list[Grupo]:
-    """Persiste TODAS as caixas do molde SEM ocupar (§5 — tela de Montagem).
-
-    Preserva os pins existentes (`fixado`) e NÃO descarta caixas vazias. Não toca
-    `alocacoes`/`sessoes`.
-    """
+    """Persiste TODAS as caixas do molde SEM ocupar (§5 — tela de Montagem)."""
     from app.services.motor.molde import materializar_molde
     from app.services.motor.preenchimento import aplicar_pins
 
@@ -155,14 +149,7 @@ def persistir(
             )
             db.add(aloc)
             db.flush()
-            horas = Decimal(str(round(caixa.horas, 2)))
-            for d in caixa.datas:
-                db.add(Sessao(
-                    alocacao_id=aloc.id, data=d,
-                    hora_inicio=caixa.local.hora_inicio, hora_fim=caixa.local.hora_fim,
-                    horas=horas,
-                    status=StatusSessao.cumprida if d < hoje else StatusSessao.prevista,
-                ))
+            _gravar_sessoes(db, aloc.id, caixa, hoje)
             m = db.get(Matricula, mid)
             if m is not None:
                 m.data_conclusao_prevista = caixa.data_fim

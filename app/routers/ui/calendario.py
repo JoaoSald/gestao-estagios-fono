@@ -1,9 +1,4 @@
-"""Helper do calendário mensal (espelha renderCal* do versao_2).
-
-Constrói a grade de células de um mês (domingo-primeiro) com os chips de cada dia, e a
-navegação prev/next limitada a um intervalo. Cada tela (eventos, por campo, encontros)
-fornece os chips por dia; a renderização é o macro `calendario` em `_macros.html`.
-"""
+"""Helper do calendário mensal (espelha renderCal* do versao_2)."""
 from __future__ import annotations
 
 import calendar as _cal
@@ -35,7 +30,7 @@ def _celula(dia: date, chips_por_dia: dict[date, list[dict]], hoje: date, limite
 def celulas(ano: int, mes: int, chips_por_dia: dict[date, list[dict]], hoje: date,
             *, limite: int = 3) -> list[dict]:
     """Grade do mês: brancos iniciais (domingo-primeiro) + dias com chips."""
-    start_dow = (date(ano, mes, 1).weekday() + 1) % 7  # Monday=0 → Sunday=0
+    start_dow = (date(ano, mes, 1).weekday() + 1) % 7
     dias_no_mes = _cal.monthrange(ano, mes)[1]
     grade: list[dict] = [{"out": True} for _ in range(start_dow)]
     for d in range(1, dias_no_mes + 1):

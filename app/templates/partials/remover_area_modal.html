@@ -1,0 +1,24 @@
+{% import "_macros.html" as ui %}
+{% set a = impacto.area %}
+<div class="modal-backdrop" data-static><div class="modal" role="dialog" aria-modal="true">
+  <div class="modal-head"><h3>Remover {{ 'sub-área' if a.area_mae_id else 'área' }} deste ciclo</h3>
+    <button class="icon-btn" type="button" data-close>{{ ui.icon('x') }}</button></div>
+  <form hx-delete="/ui/areas/{{ a.id }}/do-ciclo" hx-target="#modal-root" hx-swap="innerHTML">
+    <div class="modal-body">
+      {% if erro %}<div class="field-err" style="margin-bottom:.9rem;padding:.6rem .8rem;border:1px solid #f8717155;border-radius:9px;background:#f8717118">{{ erro }}</div>{% endif %}
+      <p style="margin-bottom:.8rem">Remover <strong>{{ a.nome }}</strong> da oferta deste ciclo apaga:</p>
+      <ul style="margin:0 0 .9rem 1.1rem;display:flex;flex-direction:column;gap:.25rem">
+        {% if impacto.sub_areas %}<li><strong>{{ impacto.sub_areas|length }}</strong> sub-área{{ 's' if impacto.sub_areas|length != 1 }} ({{ impacto.sub_areas|join(', ') }})</li>{% endif %}
+        <li><strong>{{ impacto.locais }}</strong> {{ 'local cadastrado' if impacto.locais == 1 else 'locais cadastrados' }} neste ciclo</li>
+        <li><strong>{{ impacto.matriculas }}</strong> matrícula{{ 's' if impacto.matriculas != 1 }} em andamento (cancelada{{ 's' if impacto.matriculas != 1 }})</li>
+        {% if impacto.grupos %}<li><strong>{{ impacto.grupos }}</strong> grupo{{ 's' if impacto.grupos != 1 }} da escala já gerada</li>{% endif %}
+      </ul>
+      {% if impacto.gera_de_novo %}<div class="hint" style="margin-bottom:.6rem">A escala já tinha sido gerada: gere de novo no passo Revisão &amp; Geração.</div>{% endif %}
+      <div class="hint">Ciclos anteriores e o histórico não mudam. Matrículas concluídas ficam. Para ofertar de novo, use "Trazer de volta" na lista de áreas fora deste ciclo (os locais precisam ser cadastrados outra vez).</div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-secondary" data-close>Cancelar</button>
+      <button type="submit" class="btn btn-danger">{{ ui.icon('trash') }} Remover do ciclo</button>
+    </div>
+  </form>
+</div></div>

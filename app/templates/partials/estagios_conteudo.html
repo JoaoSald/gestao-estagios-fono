@@ -9,11 +9,8 @@
   </div>
 </div>
 {% if vista == 'aluno' %}
-  {# Item 6: sanfona por aluno (expande as áreas) + ícone de calendário + áreas sem vaga.
-     Item 3: filtro por semestre + busca por nome + rolagem. #}
   <div data-lista-wrap>
   <div class="flex flex-wrap mb" style="gap:.8rem;margin-bottom:.8rem;align-items:center;justify-content:space-between">
-    {# o total de cada aba é de TODOS os alunos do ciclo, não do filtro ativo #}
     <div class="segmented">
       {% for v, label in [('todos','Todos'),('7','7º semestre'),('9_10','9º/10º semestre')] %}
       <button class="{{ 'active' if fase == v else '' }}"
@@ -43,7 +40,7 @@
             <td>{{ ui.area_pill(r.area_nome, r.area_cor) }}</td>
             <td>{{ r.campo or '—' }}</td>
             <td>{{ r.docente or '—' }}</td>
-            <td>{% if r.dia %}{{ r.dia }} · {{ r.hora_inicio.strftime('%H:%M') }}–{{ r.hora_fim.strftime('%H:%M') }}{% else %}—{% endif %}</td>
+            <td>{% if r.quando %}{{ r.quando }}{% elif r.dia %}{{ r.dia }} · {{ r.hora_inicio.strftime('%H:%M') }}–{{ r.hora_fim.strftime('%H:%M') }}{% else %}—{% endif %}</td>
             <td>{% if r.situacao != 'aguardando' %}{{ r.cumpr }}/{{ r.total }}{% else %}—{% endif %}</td>
             <td>{% if r.situacao == 'concluida' %}<span class="badge b-concluida"><span class="dt"></span>concluída</span>
                 {% elif r.situacao == 'aguardando' %}<span class="badge b-aguardando"><span class="dt"></span>{{ r.motivo }}</span>
@@ -58,7 +55,7 @@
     <div data-vazio-busca style="display:none"><div class="empty" style="padding:1.5rem"><span class="dim">Nenhum aluno encontrado para a busca.</span></div></div>
   </div>
   {% else %}<div class="tbl-wrap"><div class="empty" style="padding:2rem"><span class="dim">Nenhum aluno {{ 'neste semestre' if fase != 'todos' else 'matriculado' }}.</span></div></div>{% endif %}
-  </div>{# /data-lista-wrap #}
+  </div>
 
 {% elif vista == 'campo' %}
   {% include 'partials/estagios_campo.html' %}

@@ -1,0 +1,21 @@
+# Padrão: o Git decide (texto vira LF no repositório).
+* text=auto
+
+# Scripts que rodam DENTRO do contêiner Linux precisam de LF mesmo num clone no Windows:
+# com CRLF o entrypoint falha com "/bin/sh^M: not found" e o contêiner não sobe.
+*.sh        text eol=lf
+Dockerfile  text eol=lf
+*.py        text eol=lf
+*.yml       text eol=lf
+*.in        text eol=lf
+*.txt       text eol=lf
+*.ini       text eol=lf
+.env.example text eol=lf
+
+# Binários
+*.woff2 binary
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.pdf   binary
+*.docx  binary

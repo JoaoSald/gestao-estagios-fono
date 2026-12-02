@@ -1,15 +1,33 @@
-# Segredos / config local — NUNCA versionar
+# ============================================================
+#  Nada de credencial ou dado pessoal no repositório
+#  (Nota Técnica 02/2026 — SETIC, item 7.3.3).
+# ============================================================
 .env
-teste.txt          # contas de teste do dev, com senha em texto puro
-contas.txt
-dados_teste_alunos.txt
+.env.*
+!.env.example
+contas*.txt
+teste*.txt
+dados_*
+*.zip
+*.dump
+*.backup
+exportacao*/
+prints/
+
+# Documentos de trabalho com dados reais (ESPELHO, planilhas da comissão)
+*.docx
+*.xlsx
+!docs/modelos/*.docx
+
 # Python
 __pycache__/
 *.py[cod]
 venv/
 .venv/
+.pytest_cache/
 
-# Sistema / editores
+# Ferramentas locais
+.claude/settings.local.json
 .DS_Store
 .vscode/
 .idea/

@@ -1,24 +1,12 @@
-"""Cria (ou atualiza) uma conta de acesso — FASE 6.
-
-Fica fora do `seed.py` de propósito: `usuarios` NÃO está na lista de TRUNCATE do seed,
-então as contas sobrevivem a um re-semeio dos catálogos. Semear usuário junto perderia
-essa propriedade (e colocaria senha em arquivo versionado).
-
-Uso:
-    python scripts/criar_usuario.py "Nome Sobrenome" email@ufcspa.edu.br coordenacao
-    python scripts/criar_usuario.py "Ana Souza" ana@aluno.ufcspa.edu.br aluno --matricula 20231234
-
-A senha é pedida no terminal (não vai em argumento, que ficaria no histórico do shell).
-Perfis: administrador | coordenacao | docente | aluno.
-"""
+"""Cria (ou atualiza) uma conta de acesso — FASE 6."""
 import argparse
 import getpass
 import sys
 from pathlib import Path
 
-# Permite rodar como "python scripts/criar_usuario.py" a partir da raiz do repo.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.core import auditoria  # noqa: E402
 from app.core.database import SessionLocal  # noqa: E402
 from app.core.errors import DomainError  # noqa: E402
 from app.models.enums import PerfilUsuario  # noqa: E402
@@ -39,12 +27,15 @@ def main() -> int:
         return 1
 
     perfil = PerfilUsuario(args.perfil)
+    with auditoria.contexto_script("criar_usuario", operador=getpass.getuser()):
+        return _gravar(args, perfil, senha)
+
+
+def _gravar(args, perfil: PerfilUsuario, senha: str) -> int:
     db = SessionLocal()
     try:
         existente = usuario_service.por_email(db, args.email)
         if existente is not None:
-            # Reexecutar o script troca senha/perfil em vez de estourar unique — é assim
-            # que se recupera o acesso de alguém que esqueceu a senha.
             usuario_service.trocar_senha(db, existente.id, senha)
             usuario_service.definir_perfil(db, existente.id, perfil)
             print(f"Usuário {args.email} atualizado (perfil {perfil.value}, senha trocada).")

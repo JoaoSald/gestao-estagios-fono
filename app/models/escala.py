@@ -1,8 +1,4 @@
-"""Saída do motor: alocacoes (ONDE) e sessoes (QUANDO).
-
-O motor gera exatamente locais.numero_encontros sessões por alocação.
-Contador de feitos = cumpridas + alocacoes.ajuste_encontros, limitado a [0, total].
-"""
+"""Saída do motor: alocacoes (ONDE) e sessoes (QUANDO)."""
 from __future__ import annotations
 
 from datetime import date, time
@@ -73,15 +69,7 @@ class Sessao(Base):
 
 
 class Grupo(Base):
-    """Onda de alunos que ocupa um local numa janela (capacidade = tamanho) — a "caixa".
-
-    MODELO GRADE-PRIMEIRO (docs/REGRAS_MOTOR_ESCALA.md): o molde de TODOS os grupos
-    do ciclo é MATERIALIZADO no bootstrap (datas = infraestrutura — feriados +
-    afastamentos sem cobertura + nº de encontros —, não a demanda) e é a FONTE DE
-    VERDADE. A caixa em andamento tem datas comprometidas; as previstas (futuras)
-    permanecem re-deriváveis. onda 1 = grupo atual; 2,3… = previstos (cascata:
-    cada onda começa quando a anterior conclui). Ver regras §10.2 e §7.
-    """
+    """Onda de alunos que ocupa um local numa janela (capacidade = tamanho) — a "caixa"."""
     __tablename__ = "grupos"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -103,11 +91,11 @@ class Grupo(Base):
 
 
 class GrupoAluno(Base):
-    """Membro de um grupo. `aviso` = dependência/conflito na projeção
-    (ex.: 'entra ao concluir Voz (previsto 15/09)'); nulo se entra sem conflito.
-    `fixado` = remanejo manual da coordenação: quando true, o motor NÃO remove nem
-    realoca este membro numa regeração (grade-primeiro — o ajuste manual sobrevive
-    ao reprocesso; ver §9.1)."""
+    """Membro de um grupo. `aviso` = dependência/conflito na projeção (ex.: 'entra ao concluir Voz
+    (previsto 15/09)'); nulo se entra sem conflito. `fixado` = remanejo manual da coordenação:
+    quando true, o motor NÃO remove nem realoca este membro numa regeração (grade-primeiro — o
+    ajuste manual sobrevive ao reprocesso; ver §9.1).
+    """
     __tablename__ = "grupo_alunos"
     __table_args__ = (
         UniqueConstraint("grupo_id", "aluno_id", name="uq_grupo_aluno"),

@@ -1,0 +1,2 @@
+# pip-audit — requirements.txt (dependências da imagem) — 2026-12-02T13:30Z
+No known vulnerabilities found

@@ -1,15 +1,8 @@
 {% import "_macros.html" as ui %}
-{# ---- Validador de locais (#validador-locais).
-     Lista SÓ o que tem problema. Local que fecha grupo com a CH certa não precisa de
-     conferência — listá-lo junto esconderia as poucas linhas que exigem decisão.
-     Roda apenas a Fase 1 do motor (molde puro, nada persistido), então diz aqui se o
-     slot fecha grupo, sem gerar a escala e sem voltar passos.
-     Contexto: `validacao` = {slots, problemas, n_falha, n_atencao, n_ok, vagas_totais}. ---- #}
 {% set v = validacao %}
 {% set problemas = v.problemas %}
 
 {% if not problemas %}
-  {# Tudo resolvido: uma linha de confirmação, não uma tabela. #}
   <div class="diag-head" style="margin-bottom:0">
     <div class="diag-title" style="color:var(--st-concluida)">
       {{ ui.icon('checkCircle') }} Locais validados
@@ -51,12 +44,10 @@
       <tr style="--area:{{ s.area_cor or 'var(--border-2)' }}">
         <td class="area-cell">
           <div>{{ ui.area_pill(s.area_nome, s.area_cor) }} <b>{{ l.campo }}</b>{% if l.unidade %} <span class="dim">· {{ l.unidade }}</span>{% endif %}</div>
-          <div class="arow-when">{{ l.dia_semana.value|rot }} · {{ l.turno.value|rot }} · {{ l.hora_inicio.strftime('%H:%M') }}–{{ l.hora_fim.strftime('%H:%M') }}</div>
+          <div class="arow-when">{{ s.quando }}{% if s.familia %} · <span class="badge b-concluida" title="Grupo intensivo: um grupo só faz todos estes dias na mesma semana">intensivo</span>{% endif %}</div>
           {% for m in s.motivos %}<div class="arow-why">{{ m }}</div>{% endfor %}
         </td>
 
-        {# Edição inline: salva no Enter ou no botão. O ↧ só aparece quando o slot não
-           fecha por falta de datas — é conserto, não sugestão de aumentar encontros. #}
         <td style="text-align:right">
           <form hx-post="/ui/bootstrap/validacao/local/{{ l.id }}/encontros"
                 hx-target="#validador-locais" hx-swap="innerHTML"
@@ -74,14 +65,13 @@
           {% endif %}
         </td>
 
-        <td class="num" title="{{ s.ocorrencias }} ocorrência(s) de {{ l.dia_semana.value|rot }} no ciclo − {{ s.bloqueadas }} bloqueada(s) por feriado/afastamento/indisponibilidade">
+        <td class="num" title="{{ s.ocorrencias }} ocorrência(s) de {% for d in s.dias %}{{ d.dia_semana.value|rot }}{{ ' + ' if not loop.last }}{% endfor %} no ciclo − {{ s.bloqueadas }} bloqueada(s) por feriado/afastamento/indisponibilidade">
           <b>{{ s.viaveis }}</b>{% if s.bloqueadas %}<div class="dim" style="font-size:.7rem">−{{ s.bloqueadas }} de {{ s.ocorrencias }}</div>{% endif %}
         </td>
         <td class="num"><b style="color:{{ 'var(--st-falha)' if s.ondas == 0 else 'inherit' }}">{{ s.ondas }}</b></td>
         <td class="num">{{ s.capacidade_efetiva }}</td>
 
-        {# A consequência que o corte de encontros provoca: menos encontros = menos CH. #}
-        <td class="num" title="{{ s.encontros }} encontros × {{ s.local.horas_sessao or '?' }}h por encontro">
+        <td class="num" title="{% if s.familia %}{{ s.encontros }} encontros do grupo, somando as horas de cada dia{% else %}{{ s.encontros }} encontros × {{ s.local.horas_sessao or '?' }}h por encontro{% endif %}">
           {{ s.ch_derivada|round(1) }}h
           {% if s.ch_abaixo %}<div class="dim" style="font-size:.7rem;color:var(--st-risco)">−{{ s.ch_abaixo|round(1) }}h vs. {{ s.area_carga_exigida }}h</div>
           {% else %}<div class="dim" style="font-size:.7rem">exige {{ s.area_carga_exigida }}h</div>{% endif %}

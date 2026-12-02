@@ -1,13 +1,4 @@
-"""Fase 3 — Consolidação ("sempre tentar fechar", §6.6).
-
-Da caixa mais fraca para a menos fraca, tenta mover ocupantes para caixas quase-cheias da
-MESMA área (respeitando as 4 restrições). Troca duas caixas pela metade por uma cheia.
-
-Guarda de cobertura (§6.2): uma jogada só é aceita se NÃO mandar ninguém para a fila —
-como só movemos para um destino viável da mesma área, o aluno continua coberto; a
-consolidação nunca reduz cobertura (objetivo primário). Ocupantes fixados (pins) não se
-movem.
-"""
+"""Fase 3 — Consolidação ("sempre tentar fechar", §6.6)."""
 from __future__ import annotations
 
 from app.services.motor.molde import Caixa

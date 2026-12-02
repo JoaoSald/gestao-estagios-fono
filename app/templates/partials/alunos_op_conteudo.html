@@ -33,7 +33,6 @@
       <button class="{{ 'active' if fase == v else '' }}" hx-get="/ui/alunos/conteudo?vista=matriculados&fase={{ v }}" hx-target="#alunos-conteudo" hx-swap="innerHTML">{{ label }}</button>
       {% endfor %}
     </div>
-    {# item 18: busca por nome em tempo real #}
     <div style="min-width:min(280px,100%)">{{ ui.busca_local('Buscar aluno por nome…') }}</div>
   </div>
   <div class="tbl-wrap scroll-x scroll-y" style="max-height:60vh"><table class="tbl">

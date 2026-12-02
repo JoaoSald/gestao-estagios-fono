@@ -1,9 +1,4 @@
-"""Dados da tela Estágios (SÓ visualização, 3 abas) — espelha estagios.js.
-
-Abas: por aluno (tabela), por campo (calendário + painel do cenário), grupos (ondas por
-área/local). Nenhuma geração aqui — gerar é no bootstrap; reajuste pontual no Remanejar.
-O status "em andamento/futuro" é derivado por DATA (§8.5), não por campo estático.
-"""
+"""Dados da tela Estágios (SÓ visualização, 3 abas) — espelha estagios.js."""
 from __future__ import annotations
 
 from datetime import date
@@ -35,6 +30,13 @@ def _maps(db: Session, ciclo: Ciclo):
     return alunos, areas, docentes, locais
 
 
+def _quando_intensivo(locais: dict) -> dict[int, str]:
+    """âncora_id → "Segunda 08:00–12:00 + Quarta 13:00–16:00" dos grupos intensivos."""
+    from app.services import local as local_service
+    return {aid: local_service.quando(locais[aid], fam)
+            for aid, fam in local_service.mapa_familias(list(locais.values())).items()}
+
+
 def _sessoes_conta(db: Session, alocacao_id: int) -> tuple[int, int]:
     total = db.scalar(select(func.count()).select_from(Sessao).where(Sessao.alocacao_id == alocacao_id)) or 0
     cumpr = db.scalar(select(func.count()).select_from(Sessao).where(
@@ -53,18 +55,11 @@ def contexto_base(db: Session):
             "escala_desatualizada": ciclo.escala_desatualizada if ciclo else False}
 
 
-# ------------------------------- Por aluno -------------------------------
 def dados_por_aluno(db: Session, ciclo: Ciclo, fase: str = "todos") -> dict:
-    """Item 6: agrupado por ALUNO (accordion). Inclui as áreas alocadas E as áreas
-    em andamento SEM vaga (aluno matriculado que não conseguiu grupo), com o motivo.
-    `fase`: 'todos' | '7' | '9_10' (filtro por semestre, item 3).
-
-    Devolve `{"linhas": [...], "totais": {"todos": n, "7": n, "9_10": n}}` — os totais
-    são de TODOS os alunos com estágio no ciclo (não do filtro ativo), para o rótulo de
-    cada aba de semestre.
-    """
+    """Item 6: agrupado por ALUNO (accordion)."""
     from app.services.common import fase_do_aluno
     alunos, areas, docentes, locais = _maps(db, ciclo)
+    intensivo = _quando_intensivo(locais)
     por_aluno: dict[int, dict] = {}
 
     def _ensure(al) -> dict:
@@ -72,7 +67,6 @@ def dados_por_aluno(db: Session, ciclo: Ciclo, fase: str = "todos") -> dict:
             "aluno_id": al.id, "aluno_nome": al.nome, "matricula": al.matricula,
             "semestre": al.semestre, "areas": []})
 
-    # 1. Áreas com alocação (ativa/concluída).
     vistas: set[tuple[int, int]] = set()
     alocs = db.scalars(select(Alocacao).join(Aluno, Alocacao.aluno_id == Aluno.id)
                        .where(Aluno.ciclo_id == ciclo.id, Alocacao.status != StatusAlocacao.cancelada)).all()
@@ -92,12 +86,12 @@ def dados_por_aluno(db: Session, ciclo: Ciclo, fase: str = "todos") -> dict:
             "campo": lc.campo, "docente": doc.nome if doc else "",
             "dia": rotulo(lc.dia_semana), "turno": rotulo(lc.turno),
             "hora_inicio": lc.hora_inicio, "hora_fim": lc.hora_fim,
+            "quando": intensivo.get(lc.id),
             "cumpr": cumpr, "total": total, "conclusao": a.data_fim_prevista,
             "situacao": situacao, "motivo": None,
         })
         vistas.add((a.aluno_id, lc.area_id))
 
-    # 2. Áreas em andamento SEM alocação (aguardando/sem vaga) — item 6b.
     mats = db.scalars(select(Matricula).join(Aluno, Matricula.aluno_id == Aluno.id)
                       .where(Aluno.ciclo_id == ciclo.id,
                              Matricula.status == StatusMatricula.em_andamento)).all()
@@ -112,9 +106,6 @@ def dados_por_aluno(db: Session, ciclo: Ciclo, fase: str = "todos") -> dict:
             "area_nome": ar.nome if ar else "?", "area_cor": ar.cor if ar else None,
             "campo": None, "docente": "", "dia": None, "turno": None,
             "hora_inicio": None, "hora_fim": None, "cumpr": 0, "total": 0,
-            # "sem vaga" seria chute: aqui só se sabe que não há alocação ativa, e a causa
-            # pode ter sido conflito de horário com vaga sobrando na área. A causa apurada
-            # mora no relatório da geração (`Aguardando.tipo`), não neste retrato do banco.
             "conclusao": None, "situacao": "aguardando", "motivo": "não coube neste ciclo",
         })
 
@@ -125,15 +116,13 @@ def dados_por_aluno(db: Session, ciclo: Ciclo, fase: str = "todos") -> dict:
     totais = {"todos": len(res), "7": 0, "9_10": 0}
     for r in res:
         totais[fase_do_aluno(r["semestre"]).value] += 1
-    if fase != "todos":  # filtro por semestre (item 3)
+    if fase != "todos":
         res = [r for r in res if fase_do_aluno(r["semestre"]).value == fase]
     return {"linhas": res, "totais": totais}
 
 
-# ------------------------------- Grupos -------------------------------
 def _sem_vaga_area(db: Session, ciclo: Ciclo, alunos: dict, area_id: int) -> list[dict]:
-    """Item 9: alunos matriculados na área (em_andamento) SEM alocação ativa — não
-    conseguiram vaga em nenhum grupo. Devolve {nome, ordenamento, motivo}."""
+    """Item 9: alunos matriculados na área (em_andamento) SEM alocação ativa — não conseguiram vaga em nenhum grupo."""
     mats = db.scalars(select(Matricula).join(Aluno, Matricula.aluno_id == Aluno.id).where(
         Aluno.ciclo_id == ciclo.id, Matricula.area_id == area_id,
         Matricula.status == StatusMatricula.em_andamento)).all()
@@ -152,10 +141,10 @@ def _sem_vaga_area(db: Session, ciclo: Ciclo, alunos: dict, area_id: int) -> lis
 
 
 def dados_grupos(db: Session, ciclo: Ciclo, area_sel: str | None = None) -> dict:
-    """area_sel: None → pré-seleciona a 1ª área (item 9); "todas" → mostra todas
-    (usado pela Revisão do bootstrap, item 4); id → filtra aquela área."""
+    """area_sel: None → pré-seleciona a 1ª área (item 9)"""
     hoje = date.today()
     alunos, areas, docentes, locais = _maps(db, ciclo)
+    intensivo = _quando_intensivo(locais)
     grupos = db.scalars(select(Grupo).where(Grupo.ciclo_id == ciclo.id)
                         .order_by(Grupo.area_id, Grupo.local_id, Grupo.onda)).all()
     por_area: dict[int, dict[int, list]] = {}
@@ -163,7 +152,7 @@ def dados_grupos(db: Session, ciclo: Ciclo, area_sel: str | None = None) -> dict
         por_area.setdefault(g.area_id, {}).setdefault(g.local_id, []).append(g)
 
     ordenadas = sorted(por_area, key=lambda i: (areas[i].nome if i in areas else ""))
-    if area_sel is None:  # pré-seleção: 1ª área com grupos
+    if area_sel is None:
         area_sel = str(ordenadas[0]) if ordenadas else "todas"
 
     areas_lista = []
@@ -183,8 +172,6 @@ def dados_grupos(db: Session, ciclo: Ciclo, area_sel: str | None = None) -> dict
                             "aluno_id": m.aluno_id, "fixado": m.fixado, "aviso": m.aviso,
                             "ordenamento": alunos[m.aluno_id].ordenamento if m.aluno_id in alunos else None}
                            for m in g.membros]
-                # Passagem de grupo: o início desta onda coincide com o fim da anterior
-                # (e/ou o fim coincide com o início da próxima) — o dia da passagem.
                 ant = gs_ord[idx - 1] if idx > 0 else None
                 prox = gs_ord[idx + 1] if idx + 1 < len(gs_ord) else None
                 ondas.append({
@@ -198,18 +185,17 @@ def dados_grupos(db: Session, ciclo: Ciclo, area_sel: str | None = None) -> dict
             locs.append({"local_id": lid, "campo": lc.campo, "unidade": lc.unidade,
                          "dia": rotulo(lc.dia_semana), "turno": rotulo(lc.turno),
                          "hora_inicio": lc.hora_inicio, "hora_fim": lc.hora_fim,
+                         "quando": intensivo.get(lc.id),
                          "cap": lc.capacidade, "numero_encontros": lc.numero_encontros,
                          "passagem_grupo": lc.passagem_grupo, "ondas": ondas})
         areas_lista.append({"id": aid, "nome": ar.nome if ar else "?", "cor": ar.cor if ar else None,
                             "locais": locs, "sem_vaga": _sem_vaga_area(db, ciclo, alunos, aid)})
 
-    # opções do filtro (todas as áreas com grupo)
     opcoes = [{"id": aid, "nome": areas[aid].nome if aid in areas else "?"}
               for aid in sorted(por_area, key=lambda i: (areas[i].nome if i in areas else ""))]
     return {"areas": areas_lista, "opcoes": opcoes, "area_sel": area_sel}
 
 
-# ------------------------------- Por campo -------------------------------
 def locais_com_estagio(db: Session, ciclo: Ciclo) -> list[Local]:
     ids = {a.local_id for a in db.scalars(select(Alocacao).join(Aluno, Alocacao.aluno_id == Aluno.id)
            .where(Aluno.ciclo_id == ciclo.id, Alocacao.status != StatusAlocacao.cancelada)).all()}
@@ -230,7 +216,7 @@ def dados_por_campo(db: Session, ciclo: Ciclo, local_sel: int | None):
     doc = docentes.get(local.docente_id)
     alocs = db.scalars(select(Alocacao).where(
         Alocacao.local_id == local.id, Alocacao.status != StatusAlocacao.cancelada)).all()
-    grupo_de = grupo_do_aluno_no_local(db, ciclo, local.id)  # aluno_id → grupo_id
+    grupo_de = grupo_do_aluno_no_local(db, ciclo, local.id)
     roster = []
     ini_geral = fim_geral = None
     for a in alocs:
@@ -245,7 +231,6 @@ def dados_por_campo(db: Session, ciclo: Ciclo, local_sel: int | None):
         ini_geral = a.data_inicio if ini_geral is None or a.data_inicio < ini_geral else ini_geral
         fim_geral = a.data_fim_prevista if fim_geral is None or a.data_fim_prevista > fim_geral else fim_geral
 
-    # preceptor (polimórfico)
     prec_nome = None
     if local.preceptor_id:
         if local.preceptor_tipo == "docente":
@@ -268,10 +253,10 @@ def dados_por_campo(db: Session, ciclo: Ciclo, local_sel: int | None):
         "preceptor": prec_nome, "roster": roster, "opcoes": opcoes,
         "ini_geral": ini_geral, "fim_geral": fim_geral,
         "vagas_livres": local.capacidade - len(roster), "ocupacao": len(roster),
+        "quando": _quando_intensivo(locais).get(local.id),
     }
 
 
-# ------------------------------- Ações manuais (§9) — dados dos modais -------------------------------
 def grupo_do_aluno_no_local(db: Session, ciclo: Ciclo, local_id: int) -> dict[int, int]:
     """Mapeia aluno_id → grupo_id para os membros dos grupos de um local."""
     out: dict[int, int] = {}
@@ -291,10 +276,10 @@ def destinos_mover_campo(db: Session, ciclo: Ciclo, aluno_id: int, grupo_origem:
     if g0 is None:
         return None
     alunos, areas, docentes, locais = _maps(db, ciclo)
+    intensivo = _quando_intensivo(locais)
     origem_local = locais.get(g0.local_id)
     if origem_local is None:
         return None
-    # candidatos: grupos de locais DIFERENTES, mesma área — o de onda mais cedo por local
     grupos = db.scalars(select(Grupo).where(
         Grupo.ciclo_id == ciclo.id, Grupo.area_id == g0.area_id)).all()
     por_local: dict[int, list[Grupo]] = {}
@@ -310,7 +295,8 @@ def destinos_mover_campo(db: Session, ciclo: Ciclo, aluno_id: int, grupo_origem:
         ocup = _ocup_grupo(g)
         destinos.append({"grupo_id": g.id, "rotulo": lc.campo, "onda": g.onda,
                          "ocup": ocup, "cap": lc.capacidade, "vaga": ocup < lc.capacidade,
-                         "sub": f"{rotulo(lc.dia_semana)} · {rotulo(lc.turno)} · {ocup}/{lc.capacidade}"})
+                         "sub": f"{intensivo.get(lc.id) or rotulo(lc.dia_semana) + ' · ' + rotulo(lc.turno)}"
+                                f" · {ocup}/{lc.capacidade}"})
     destinos.sort(key=lambda d: d["rotulo"])
     ar = areas.get(g0.area_id)
     return {"aluno_id": aluno_id, "aluno_nome": alunos[aluno_id].nome if aluno_id in alunos else "?",
@@ -348,7 +334,6 @@ def fila_para_adicionar(db: Session, ciclo: Ciclo, local_id: int) -> dict | None
     lc = locais.get(local_id)
     if lc is None:
         return None
-    # grupo do local com vaga (onda mais cedo)
     grupos = sorted(db.scalars(select(Grupo).where(
         Grupo.ciclo_id == ciclo.id, Grupo.local_id == local_id)).all(), key=lambda g: g.onda)
     grupo_id = None
@@ -356,7 +341,6 @@ def fila_para_adicionar(db: Session, ciclo: Ciclo, local_id: int) -> dict | None
         if _ocup_grupo(g) < lc.capacidade:
             grupo_id = g.id
             break
-    # fila: matrículas em_andamento da área sem alocação ativa
     mats = db.scalars(select(Matricula).join(Aluno, Matricula.aluno_id == Aluno.id).where(
         Aluno.ciclo_id == ciclo.id, Matricula.area_id == lc.area_id,
         Matricula.status == StatusMatricula.em_andamento)).all()
@@ -376,7 +360,6 @@ def fila_para_adicionar(db: Session, ciclo: Ciclo, local_id: int) -> dict | None
 
 def chips_por_campo(db: Session, ciclo: Ciclo, local: Local) -> dict[date, list[dict]]:
     """Sessões do local por dia, coloridas pela onda do aluno (aproxima o versao_2)."""
-    # onda de cada aluno neste local
     onda_de = {}
     for g in db.scalars(select(Grupo).where(Grupo.ciclo_id == ciclo.id, Grupo.local_id == local.id)).all():
         for m in g.membros:
@@ -396,8 +379,6 @@ def chips_por_campo(db: Session, ciclo: Ciclo, local: Local) -> dict[date, list[
             if s.status != StatusSessao.cumprida:
                 g["cumprida"] = False
             datas_por_onda.setdefault(onda, set()).add(s.data)
-    # Dias de PASSAGEM DE GRUPO: com passagem_grupo, ondas consecutivas compartilham 1 dia
-    # (último encontro de uma = 1º da seguinte). O dia compartilhado é a interseção das datas.
     passagem_dias: set[date] = set()
     if local.passagem_grupo:
         for o in datas_por_onda:

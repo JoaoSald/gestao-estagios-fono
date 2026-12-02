@@ -1,5 +1,4 @@
-"""Rotas do motor de escala (FASE 4): geração, leitura, ajuste manual, montagem e
-eventos de meio de ciclo. Tudo JSON — as telas são da FASE 5."""
+"""Rotas do motor de escala (FASE 4): geração, leitura, ajuste manual, montagem e eventos de meio de ciclo."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
@@ -31,7 +30,6 @@ def _resultado(r: ajuste.ResultadoAjuste) -> AjusteResultado:
     return AjusteResultado(ok=r.ok, motivos=r.motivos, sugestao=r.sugestao)
 
 
-# ============================ Geração ============================
 @router.post("/ciclos/{ciclo_id}/escala/gerar", response_model=RelatorioGeracao)
 def gerar(ciclo_id: int, db: Session = Depends(get_db)):
     ciclo = common.obter_ou_404(db, Ciclo, ciclo_id, "Ciclo")
@@ -39,7 +37,6 @@ def gerar(ciclo_id: int, db: Session = Depends(get_db)):
     return RelatorioGeracao.model_validate(rel)
 
 
-# ============================ Leitura ============================
 @router.get("/ciclos/{ciclo_id}/grupos", response_model=list[GrupoOut])
 def listar_grupos(ciclo_id: int, db: Session = Depends(get_db)):
     common.obter_ou_404(db, Ciclo, ciclo_id, "Ciclo")
@@ -101,7 +98,6 @@ def escala_do_aluno(aluno_id: int, db: Session = Depends(get_db)):
     )
 
 
-# ======================= Ajuste manual (§9) =======================
 @router.post("/escala/mover", response_model=AjusteResultado)
 def mover(body: MoverBody, db: Session = Depends(get_db)):
     return _resultado(ajuste.mover(db, body.aluno_id, body.grupo_origem, body.grupo_destino))
@@ -132,14 +128,12 @@ def destravar(grupo_id: int, aluno_id: int, db: Session = Depends(get_db)):
     ajuste.travar(db, grupo_id, aluno_id, False)
 
 
-# ======================= Encontros (§10.5) =======================
 @router.post("/alocacoes/{alocacao_id}/encontros", response_model=EncontrosOut)
 def ajustar_encontros(alocacao_id: int, body: DeltaBody, db: Session = Depends(get_db)):
     cont = encontros.ajustar_encontros(db, alocacao_id, body.delta)
     return EncontrosOut(total=cont["total"], feitos=cont["feitos"])
 
 
-# ==================== Eventos de meio de ciclo (§10) ====================
 @router.post("/alunos/{aluno_id}/matriculas/{area_id}/encaixar", response_model=AjusteResultado)
 def encaixar(aluno_id: int, area_id: int, db: Session = Depends(get_db)):
     return _resultado(eventos_ciclo.nova_matricula(db, aluno_id, area_id))
@@ -155,7 +149,6 @@ def reflow(body: ReflowBody, db: Session = Depends(get_db)):
     return eventos_ciclo.reflow_afastamento(db, body.local_id, body.dia_afetado)
 
 
-# ======================= Montagem dos grupos (AR-8) =======================
 @router.post("/ciclos/{ciclo_id}/montagem/materializar", response_model=list[GrupoOut])
 def montagem_materializar(ciclo_id: int, db: Session = Depends(get_db)):
     ciclo = common.obter_ou_404(db, Ciclo, ciclo_id, "Ciclo")

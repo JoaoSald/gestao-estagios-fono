@@ -20,13 +20,9 @@ class Usuario(Base):
     nome: Mapped[str] = mapped_column(String, nullable=False)
     email: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     senha_hash: Mapped[str] = mapped_column(String, nullable=False)
-    # Padrão = menor privilégio: usuário criado sem perfil explícito só lê a escala.
     perfil: Mapped[PerfilUsuario] = mapped_column(
         perfil_usuario_enum, nullable=False, server_default=PerfilUsuario.aluno.value
     )
-    # Identidade do aluno ENTRE ciclos. Não é `aluno_id` de propósito: `alunos` é por
-    # ciclo (uq_aluno_ciclo_matricula), então um id apontaria para a linha do ciclo
-    # velho no ano seguinte. A matrícula é o que sobrevive à virada.
     matricula: Mapped[str | None] = mapped_column(String)
     ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     ultimo_acesso: Mapped[datetime | None] = mapped_column(TIMESTAMP)

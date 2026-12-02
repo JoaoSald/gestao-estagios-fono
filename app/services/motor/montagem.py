@@ -1,12 +1,4 @@
-"""Montagem dos grupos (§5) — suporte de motor para a pré-montagem manual.
-
-A coordenação marca quem tem `prioridade` (checkbox) e ARRASTA esses alunos para as caixas
-do molde vazio. Cada colocação é um PIN (`grupo_alunos.fixado=true`), validado em tempo
-real pelas 4 restrições duras (+ "cursa a área"). A CH exibida é SEMANAL de pico (não a
-carga total). O motor honra os pins ao gerar a escala e os preserva na regeração (§5; decisão §4).
-
-(A tela arrastar-e-soltar é da FASE 5/8; aqui ficam os serviços/JSON.)
-"""
+"""Montagem dos grupos (§5) — suporte de motor para a pré-montagem manual."""
 from __future__ import annotations
 
 from sqlalchemy import select
@@ -74,13 +66,12 @@ def colocar(db: Session, aluno_id: int, grupo_id: int) -> ResultadoAjuste:
     if mat is None or mat.status != StatusMatricula.em_andamento:
         return ResultadoAjuste(False, ["o aluno não cursa esta área"])
 
-    # 1 pin por área: localiza o pin atual do aluno na mesma área (para trocar).
     gid_atual = next(
         (gid for gid, cx in mv.caixas.items() if cx.area_id == caixa.area_id and aluno_id in cx.ocupantes),
         None,
     )
     if gid_atual == grupo_id:
-        return ResultadoAjuste(True)  # já está aqui
+        return ResultadoAjuste(True)
 
     comp = [cx for gid, cx in mv.caixas.items()
             if aluno_id in cx.ocupantes and cx.area_id != caixa.area_id]

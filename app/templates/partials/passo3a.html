@@ -1,26 +1,45 @@
 {% import "_macros.html" as ui %}
-{# ---- Áreas (simples + compostas com sub-áreas) — 1ª seção do passo "Áreas e Locais".
-     Conteúdo re-renderizável (#bs-areas). ---- #}
 <div class="card" style="margin-bottom:1rem"><div class="card-head">
-  <div><h3>Áreas</h3><div class="card-sub">Simples (o aluno cumpre em qualquer local) e compostas (edite a área para criar/remover sub-áreas com CH que somam o total, ex.: Audiologia II, Hospitalar).</div></div>
+  <div><h3>Áreas</h3><div class="card-sub">Herdadas do ciclo anterior e editáveis só para este ciclo: CH, sub-áreas, áreas novas e remoção. Compostas (ex.: Audiologia II, Hospitalar) somam a CH das sub-áreas.</div></div>
   <button class="btn btn-primary btn-sm" hx-get="/ui/areas/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('plus') }} Nova área</button>
 </div><div class="card-body">
   {% for a in areas_simples %}
   <div class="flex between" style="display:flex;justify-content:space-between;align-items:center;padding:.32rem 0;border-bottom:1px solid var(--border)">
     <div>{{ ui.area_pill(a.nome, a.cor) }} <span class="dim">· {{ a.carga_exigida }}h</span>{% if a.pre_requisito %} <span class="badge b-iniciar">pré-req</span>{% endif %}</div>
-    <button class="icon-btn btn-sm" title="Editar área" hx-get="/ui/areas/{{ a.id }}/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('edit') }}</button>
+    <span style="display:flex;gap:.15rem">
+      <button class="icon-btn btn-sm" title="Editar área" hx-get="/ui/areas/{{ a.id }}/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('edit') }}</button>
+      <button class="icon-btn btn-sm" title="Remover área deste ciclo" hx-get="/ui/areas/{{ a.id }}/remover" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('trash') }}</button>
+    </span>
   </div>
   {% endfor %}
   {% for c in areas_compostas %}
   <div class="flex between" style="display:flex;justify-content:space-between;align-items:center;margin-top:.7rem;padding-top:.4rem;border-top:2px solid var(--border)">
-    <div>{{ ui.area_pill(c.mae.nome, c.mae.cor) }} <span class="dim">· composta · total {{ c.mae.carga_exigida }}h ({{ c.subs|length }} sub-áreas, soma {{ c.soma }}h)</span></div>
-    <button class="icon-btn btn-sm" title="Editar área e sub-áreas" hx-get="/ui/areas/{{ c.mae.id }}/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('edit') }}</button>
+    <div>{{ ui.area_pill(c.mae.nome, c.mae.cor) }} <span class="dim">· composta · {{ c.soma }}h ({{ c.subs|length }} sub-áreas)</span></div>
+    <span style="display:flex;gap:.15rem">
+      <button class="icon-btn btn-sm" title="Editar área e sub-áreas" hx-get="/ui/areas/{{ c.mae.id }}/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('edit') }}</button>
+      <button class="icon-btn btn-sm" title="Remover área e sub-áreas deste ciclo" hx-get="/ui/areas/{{ c.mae.id }}/remover" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('trash') }}</button>
+    </span>
   </div>
   <div style="padding-left:.9rem">
     {% for s in c.subs %}<div class="flex between" style="display:flex;justify-content:space-between;align-items:center;padding:.2rem 0">
       <span>↳ {{ ui.area_pill(s.nome, s.cor or c.mae.cor) }} <span class="dim">· {{ s.carga_exigida }}h</span></span>
-      <button class="icon-btn btn-sm" title="Editar nome/CH da sub-área" hx-get="/ui/areas/{{ s.id }}/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('edit') }}</button>
+      <span style="display:flex;gap:.15rem">
+        <button class="icon-btn btn-sm" title="Editar nome, CH ou área-mãe da sub-área" hx-get="/ui/areas/{{ s.id }}/form" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('edit') }}</button>
+        <button class="icon-btn btn-sm" title="Remover sub-área deste ciclo" hx-get="/ui/areas/{{ s.id }}/remover" hx-target="#modal-root" hx-swap="innerHTML">{{ ui.icon('trash') }}</button>
+      </span>
     </div>{% else %}<div style="padding:.2rem 0" class="dim">sem sub-áreas</div>{% endfor %}
   </div>
   {% endfor %}
+  {% if areas_fora %}
+  <details style="margin-top:1rem;padding-top:.5rem;border-top:2px solid var(--border)">
+    <summary class="dim" style="cursor:pointer">Fora deste ciclo ({{ areas_fora|length }})</summary>
+    {% for f in areas_fora %}
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:.3rem 0">
+      <span>{{ ui.area_pill(f.label, f.cor) }} <span class="dim">· {{ f.area.carga_exigida }}h</span></span>
+      <button class="btn btn-secondary btn-sm" title="Ofertar de novo neste ciclo"
+        hx-post="/ui/areas/{{ f.area.id }}/trazer-de-volta" hx-swap="none">{{ ui.icon('plus') }} Trazer de volta</button>
+    </div>
+    {% endfor %}
+  </details>
+  {% endif %}
 </div></div>

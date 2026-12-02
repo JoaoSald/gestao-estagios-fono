@@ -1,6 +1,4 @@
 {% import "_macros.html" as ui %}
-{# Download da grade em PDF. `hx-boost` fora (é `<a download>`, não swap de HTMX) — com o
-   boost o navegador engoliria o corpo do PDF como se fosse HTML. #}
 <div style="display:flex;justify-content:flex-end;margin-bottom:.5rem">
   <a class="btn btn-secondary btn-sm" href="/ui/montagem/grade.pdf" download hx-boost="false">
     {{ ui.icon('download') }} Baixar grade das ondas (PDF)</a>
@@ -20,7 +18,6 @@
 </div>
 
 <div class="scroll-y" style="max-height:52vh;overflow-y:auto">
-{# item 16: divisões visuais claras por semestre (mini-ciclo 7º vs demais 9º/10º) #}
 {% for sem_val, sem_titulo, sem_sub in [
    ('7', '7º semestre — mini-ciclo', 'Audiologia I'),
    ('9_10', '9º/10º semestre — demais estágios', 'Áreas do 9º/10º')] %}
@@ -40,7 +37,7 @@
         <div class="flex between" style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.4rem">
           <div><b>{{ s.campo }}</b>{% if s.unidade %} <span class="dim">· {{ s.unidade }}</span>{% endif %}
             <span class="badge b-neutral">{{ s.enc }} enc · {{ s.horas }}h/enc</span></div>
-          <span class="hint">{{ s.dia }} · {{ s.turno }} · {{ s.hora_inicio }}–{{ s.hora_fim }} · {{ s.cap if s.cap is defined else '' }}</span>
+          <span class="hint">{% if s.quando %}{{ s.quando }} · intensivo{% else %}{{ s.dia }} · {{ s.turno }} · {{ s.hora_inicio }}–{{ s.hora_fim }}{% endif %} · {{ s.cap if s.cap is defined else '' }}</span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.45rem;margin-top:.35rem">
           {% for cx in s.caixas %}

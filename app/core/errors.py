@@ -1,9 +1,4 @@
-"""Exceções de domínio — regras de negócio violadas viram HTTP amigável.
-
-Os services levantam `DomainError` (e subclasses); o `main.py` registra um
-handler que traduz para JSON `{"detail": "<mensagem pt-BR>"}` com o status certo.
-Assim o service não depende do FastAPI e fica testável isolado.
-"""
+"""Exceções de domínio — regras de negócio violadas viram HTTP amigável."""
 from __future__ import annotations
 
 

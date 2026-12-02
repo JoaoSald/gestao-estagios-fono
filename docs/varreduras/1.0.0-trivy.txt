@@ -1,0 +1,7 @@
+# Trivy 0.58.1 — gestao-estagios-fono:1.0.0 (linux/amd64) — 2026-12-02T13:30Z
+# trivy image --scanners vuln --severity CRITICAL,HIGH gestao-estagios-fono:1.0.0
+
+gestao-estagios-fono:1.0.0 (alpine 3.22.4)
+==========================================
+Total: 0 (HIGH: 0, CRITICAL: 0)
+

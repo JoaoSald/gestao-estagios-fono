@@ -37,7 +37,6 @@ def montar_painel(db: Session) -> dict:
     if ciclo is None:
         return {"sem_ciclo": True, "kpis": [], "eventos": [], "atividade": [], "progresso": {}}
 
-    # "O tempo passando" (§7/§8.5): reflete conclusões e grupos em andamento por data.
     from app.services.motor import encontros
     encontros.sincronizar_tempo(db, ciclo)
 
@@ -56,7 +55,6 @@ def montar_painel(db: Session) -> dict:
     atividade = db.scalars(select(Atividade).where(
         Atividade.ciclo_id == ciclo.id).order_by(Atividade.id.desc()).limit(8)).all()
 
-    # Progresso da turma: distribuição dos estados das matrículas.
     matriculas = db.scalars(select(Matricula).join(Aluno, Matricula.aluno_id == Aluno.id)
         .where(Aluno.ciclo_id == ciclo.id)).all()
     progresso = {k: 0 for k in ("concluida", "em_andamento", "aguardando", "em_risco", "interrompida", "incompleta")}

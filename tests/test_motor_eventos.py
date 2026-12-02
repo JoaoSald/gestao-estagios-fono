@@ -25,19 +25,19 @@ def test_nova_matricula_pega_caixa_futura(db_session):
     ar_a = f.area(db, carga=16)
     ar_b = f.area(db, carga=16)
     f.local(db, c, ar_a, capacidade=4)
-    loc_b = f.local(db, c, ar_b, capacidade=4)     # caixas materializadas no gerar (vazias)
+    loc_b = f.local(db, c, ar_b, capacidade=4)
     a1 = f.aluno(db, c)
-    f.matricular(db, a1, ar_a)                     # só A antes de gerar
+    f.matricular(db, a1, ar_a)
     escala.gerar_escala(db, c)
 
-    f.matricular(db, a1, ar_b)                     # matrícula nova no meio do ciclo
+    f.matricular(db, a1, ar_b)
     r = eventos_ciclo.nova_matricula(db, a1.id, ar_b.id)
     assert r.ok
     aloc_b = db.scalars(select(Alocacao).where(
         Alocacao.aluno_id == a1.id, Alocacao.local_id == loc_b.id
     )).first()
     assert aloc_b is not None
-    assert aloc_b.data_inicio > HOJE               # caixa FUTURA (§10.1)
+    assert aloc_b.data_inicio > HOJE
 
 
 def test_novo_local_oferece_a_fila(db_session):
@@ -46,13 +46,13 @@ def test_novo_local_oferece_a_fila(db_session):
     ar = f.area(db, carga=16)
     a1 = f.aluno(db, c)
     f.matricular(db, a1, ar)
-    escala.gerar_escala(db, c)                     # sem local p/ a área → a1 aguardando
+    escala.gerar_escala(db, c)
     assert _alocs(db, a1.id) == []
 
     loc = f.local(db, c, ar, capacidade=4)
     res = eventos_ciclo.novo_local(db, loc.id)
     assert res["caixas_criadas"] >= 1 and res["alocados"] >= 1
-    assert _alocs(db, a1.id)                        # agora alocado
+    assert _alocs(db, a1.id)
 
 
 def test_encontros_ajuste_reforco_e_falta(db_session):

@@ -1,13 +1,4 @@
-"""Regras de Usuários — autenticação e perfil de acesso (FASE 6).
-
-Independente do FastAPI (testável isolado): fala `DomainError`, não HTTP. Quem traduz
-para redirect/403 é `routers/ui/deps.py` + os handlers do `main.py`.
-
-Senha local é acesso de EXCEÇÃO: serve à coordenação/admin (e aos testes) e para o dia
-em que o SSO institucional estiver fora do ar. O caminho normal de aluno e docente é o
-login institucional (FASE B) — por isso `criar` aceita `senha=None`, gravando um hash
-impossível de casar em vez de deixar a coluna vazia.
-"""
+"""Regras de Usuários — autenticação e perfil de acesso (FASE 6)."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -15,16 +6,20 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core import seguranca
+from app.core import auditoria, seguranca
+from app.core.auditoria import AcaoAuditoria
+from app.core.config import settings
 from app.core.errors import Conflito, DomainError
 from app.core.seguranca import Sessao
 from app.models.enums import PerfilUsuario
 from app.models.usuario import Usuario
 from app.services import common
 
-# Credenciais erradas devolvem SEMPRE a mesma frase: dizer "e-mail não existe" conta a
-# quem tenta quais e-mails são válidos.
 FALHA_LOGIN = "E-mail ou senha inválidos."
+BLOQUEIO_LOGIN = (
+    "Muitas tentativas de acesso com este e-mail. Aguarde {minutos} minutos e tente de "
+    "novo, ou procure o responsável técnico do sistema."
+)
 
 
 def listar(db: Session, incluir_inativos: bool = True) -> list[Usuario]:
@@ -67,12 +62,11 @@ def criar(
         raise Conflito(f"Já existe um usuário com o e-mail '{email}'.")
     if senha is not None:
         _validar_senha(senha)
+    _checar_teto_de_contas(db)
 
     usuario = Usuario(
         nome=(nome or "").strip(),
         email=email,
-        # Sem senha → hash de um valor aleatório: a coluna é NOT NULL e nenhuma senha
-        # digitada pode casar com ele (só o SSO ou um reset abre esta conta).
         senha_hash=seguranca.hash_senha(senha) if senha else seguranca.hash_sem_senha(),
         perfil=perfil,
         matricula=(matricula or None),
@@ -84,17 +78,66 @@ def criar(
     return usuario
 
 
+def _checar_teto_de_contas(db: Session) -> None:
+    """Nota Técnica 02/2026, itens 7.1.1 e 7.1.2: uso restrito à usuária autorizada, sem contas adicionais."""
+    teto = settings.max_usuarios_ativos
+    if not teto:
+        return
+    ativos = db.scalar(select(func.count()).select_from(Usuario).where(Usuario.ativo.is_(True))) or 0
+    if ativos >= teto:
+        raise DomainError(
+            f"Limite de {teto} conta(s) ativa(s) atingido. A autorização da SETIC (Nota "
+            "Técnica 02/2026, item 7.1) não admite contas adicionais: desative a conta "
+            "atual antes, ou solicite nova avaliação à SETIC."
+        )
+
+
+def _falhar(db: Session, email: str, usuario: Usuario | None, motivo: str) -> None:
+    """Registra a falha (base do bloqueio e da trilha) e levanta o erro ÚNICO."""
+    auditoria.registrar(
+        db, AcaoAuditoria.LOGIN_FALHA, entidade="usuarios",
+        registro_id=usuario.id if usuario else None,
+        usuario_id=usuario.id if usuario else None, usuario_email=email,
+        dados={"motivo": motivo},
+    )
+    common.commit(db)
+    raise DomainError(FALHA_LOGIN, status_code=401)
+
+
 def autenticar(db: Session, email: str, senha: str) -> Sessao:
     """Valida e-mail + senha e devolve a `Sessao`. Erro único para qualquer falha."""
-    usuario = por_email(db, email)
-    if usuario is None or not usuario.ativo:
-        raise DomainError(FALHA_LOGIN, status_code=401)
+    email_norm = (email or "").strip().lower()
+    janela = settings.LOGIN_JANELA_MINUTOS
+    if auditoria.falhas_recentes_de_login(db, email_norm, janela) >= settings.LOGIN_MAX_TENTATIVAS:
+        auditoria.registrar(db, AcaoAuditoria.LOGIN_BLOQUEADO, usuario_email=email_norm)
+        common.commit(db)
+        raise DomainError(BLOQUEIO_LOGIN.format(minutos=janela), status_code=429)
+
+    usuario = por_email(db, email_norm)
+    if usuario is None:
+        _falhar(db, email_norm, None, "email_desconhecido")
+    if not usuario.ativo:
+        _falhar(db, email_norm, usuario, "conta_inativa")
     if not seguranca.senha_confere(senha, usuario.senha_hash):
-        raise DomainError(FALHA_LOGIN, status_code=401)
+        _falhar(db, email_norm, usuario, "senha_incorreta")
+    if usuario.perfil.value not in settings.perfis_permitidos:
+        _falhar(db, email_norm, usuario, "perfil_fora_do_escopo")
 
     usuario.ultimo_acesso = datetime.now()
+    auditoria.registrar(db, AcaoAuditoria.LOGIN, entidade="usuarios", registro_id=usuario.id,
+                        usuario_id=usuario.id, usuario_email=usuario.email)
     common.commit(db, "Não foi possível registrar o acesso.")
     return sessao_de(usuario)
+
+
+def registrar_logout(db: Session, sessao: Sessao | None) -> None:
+    """Logout também é acesso (item 7.4). Sem sessão válida não há quem registrar."""
+    if sessao is None:
+        return
+    auditoria.registrar(db, AcaoAuditoria.LOGOUT, entidade="usuarios",
+                        registro_id=sessao.usuario_id, usuario_id=sessao.usuario_id,
+                        usuario_email=sessao.email)
+    common.commit(db)
 
 
 def sessao_de(usuario: Usuario) -> Sessao:
@@ -125,11 +168,7 @@ def definir_perfil(db: Session, usuario_id: int, perfil: PerfilUsuario) -> Usuar
 
 
 def desativar(db: Session, usuario_id: int) -> Usuario:
-    """Soft-delete: revoga o acesso sem apagar o registro (preserva `ultimo_acesso`).
-
-    A sessão já emitida continua válida até expirar — é o preço de não guardar sessão
-    em banco (ver `core/seguranca.py`); por isso a validade do cookie é curta.
-    """
+    """Soft-delete: revoga o acesso sem apagar o registro (preserva `ultimo_acesso`)."""
     usuario = obter(db, usuario_id)
     usuario.ativo = False
     common.commit(db, "Não foi possível desativar o usuário.")
@@ -138,8 +177,7 @@ def desativar(db: Session, usuario_id: int) -> Usuario:
 
 
 def existe_algum_editor(db: Session) -> bool:
-    """Há alguém capaz de operar o sistema? Usado pelo script de bootstrap de contas
-    para não deixar o sistema trancado sem nenhuma conta de coordenação."""
+    """Há alguém capaz de operar o sistema? Usado pelo script de bootstrap de contas para não deixar o sistema trancado sem nenhuma conta de coordenação."""
     return db.scalars(
         select(Usuario).where(
             Usuario.ativo.is_(True),

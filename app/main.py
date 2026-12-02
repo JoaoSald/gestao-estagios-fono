@@ -1,18 +1,16 @@
-"""Ponto de entrada da API (FastAPI).
+"""Ponto de entrada da API (FastAPI)."""
+import time
 
-FASE 2 — esqueleto: app, CORS, estáticos, Jinja2, healthcheck e a home.
-FASE 6 — divisão de acesso: cada router declara seu gate (ver `routers/ui/deps.py`) e os
-handlers abaixo traduzem "sem sessão"/"sem permissão" para a resposta certa de cada
-cliente (navegação, HTMX ou JSON).
-Rodar em dev:  uvicorn app.main:app --reload
-"""
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from app import __version__
+from app.core import auditoria
 from app.core.config import BASE_DIR, settings
 from app.core.errors import DomainError
+from app.core.logs import configurar_logs, logger
 from app.core.seguranca import COOKIE_SESSAO, ler_token
 from app.routers import (
     afastamentos, alunos, areas, ciclos, docentes, escala, eventos,
@@ -26,13 +24,20 @@ from app.routers.ui import paginas as ui_paginas
 from app.routers.acesso import RedirecionarLogin, SemPermissao
 from app.routers.ui.deps import Redirecionar
 
+configurar_logs()
+_log_acesso = logger("acesso")
+
+_DOCS = settings.expor_docs_api
+
 app = FastAPI(
     title="Gestão de Estágios — Fonoaudiologia UFCSPA",
-    version="0.2.0",
+    version=__version__,
     description="API do planejador de escala de estágios (server-rendered, Jinja2 + HTMX).",
+    docs_url="/docs" if _DOCS else None,
+    redoc_url="/redoc" if _DOCS else None,
+    openapi_url="/openapi.json" if _DOCS else None,
 )
 
-# CORS: liberado em dev. Em produção, restringir aos domínios da faculdade.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"] if settings.APP_ENV == "dev" else [],
@@ -41,28 +46,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Estáticos (CSS/JS/img reaproveitados do protótipo).
 STATIC_DIR = BASE_DIR / "app" / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
-# ============================ Rede de segurança da escrita ============================
-# Rotas abertas por natureza (não têm o que proteger) — o `/login` precisa aceitar POST
-# de quem ainda não tem sessão.
-ROTAS_LIVRES = ("/login", "/logout", "/health", "/static", "/docs", "/openapi.json", "/redoc")
+ROTAS_LIVRES = ("/login", "/logout", "/health", "/static")
 
 
 @app.middleware("http")
 async def bloquear_escrita_de_leitor(request: Request, call_next):
-    """Perfil de LEITURA não escreve, em nenhuma rota — nem nas que esquecerem o gate.
-
-    O gate correto é a dependência de cada router (`exigir_coordenacao`); esta camada é a
-    rede: se uma rota nova nascer no router errado, ela ainda assim não muda dados. Sem
-    isso, a segurança do sistema passaria a depender de ninguém errar um `include_router`.
-
-    Só barra quem TEM sessão e não pode editar — request sem sessão segue e é tratado pelo
-    gate da rota (que sabe se o certo é redirecionar para /login ou devolver 401).
-    """
+    """Perfil de LEITURA não escreve, em nenhuma rota — nem nas que esquecerem o gate."""
     if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.startswith(ROTAS_LIVRES):
         return await call_next(request)
     sessao = ler_token(request.cookies.get(COOKIE_SESSAO))
@@ -73,11 +66,79 @@ async def bloquear_escrita_de_leitor(request: Request, call_next):
     return await call_next(request)
 
 
-# ============================ Handlers de erro ============================
-# A UI toda mora sob `/ui` (mais `/` e `/login`) e a raiz é a API JSON — invariante da
-# FASE 5. É por ISSO que se decide "responder tela ou dado", e não pelo header `Accept`:
-# Accept varia com o cliente (um navegador exótico levaria JSON; um cliente de API que
-# manda `*/*` levaria HTML), enquanto o caminho é a própria arquitetura.
+# 'unsafe-inline': templates ainda têm <script>/style inline (limitação conhecida, ver CONFORMIDADE_SETIC).
+CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+CABECALHOS_SEGURANCA = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def cabecalhos_de_seguranca(request: Request, call_next):
+    resposta = await call_next(request)
+    for nome, valor in CABECALHOS_SEGURANCA.items():
+        resposta.headers.setdefault(nome, valor)
+    if not request.url.path.startswith("/static"):
+        resposta.headers["Cache-Control"] = "no-store"
+    if settings.em_producao:
+        resposta.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resposta
+
+
+CAMINHOS_SEM_LOG = ("/static", "/health")
+
+
+# Registrado por último = middleware mais externo: o contexto de auditoria vale para os demais.
+@app.middleware("http")
+async def contexto_da_requisicao(request: Request, call_next):
+    """Item 7.4 da Nota Técnica: identifica usuário, data/hora, IP e rota de cada acesso."""
+    sessao = ler_token(request.cookies.get(COOKIE_SESSAO))
+    ip = request.client.host if request.client else None
+    rota = f"{request.method} {request.url.path}"
+    token = auditoria.definir_contexto(auditoria.Contexto(
+        usuario_id=sessao.usuario_id if sessao else None,
+        usuario_email=sessao.email if sessao else None,
+        ip=ip,
+        rota=rota,
+    ))
+    inicio = time.perf_counter()
+    status = 500
+    try:
+        resposta = await call_next(request)
+        status = resposta.status_code
+        return resposta
+    finally:
+        auditoria.restaurar_contexto(token)
+        if not request.url.path.startswith(CAMINHOS_SEM_LOG):
+            _log_acesso.info("acesso", extra={
+                "evento": "acesso",
+                "usuario_id": sessao.usuario_id if sessao else None,
+                "usuario_email": sessao.email if sessao else None,
+                "perfil": sessao.perfil.value if sessao else None,
+                "ip": ip,
+                "metodo": request.method,
+                "caminho": request.url.path,
+                "status": status,
+                "duracao_ms": round((time.perf_counter() - inicio) * 1000, 1),
+            })
+
+
 CAMINHOS_DE_TELA = ("/ui", "/login", "/logout")
 
 
@@ -91,11 +152,7 @@ def _e_htmx(request: Request) -> bool:
 
 
 def _resposta_sem_permissao(request: Request, mensagem: str) -> Response:
-    """403 na forma que cada cliente entende.
-
-    HTMX ganha `HX-Reswap: none` porque, em resposta de erro, ele não troca o alvo — sem
-    isso a tela ficaria muda, dando a impressão de que o clique não funcionou.
-    """
+    """403 na forma que cada cliente entende."""
     if _e_htmx(request):
         return Response(content=mensagem, status_code=403, headers={"HX-Reswap": "none"},
                         media_type="text/plain; charset=utf-8")
@@ -118,8 +175,9 @@ def _domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
 
 @app.exception_handler(RedirecionarLogin)
 def _redirecionar_login(request: Request, exc: RedirecionarLogin) -> Response:
-    """Sem sessão. Navegação vai para /login; HTMX pede ao próprio htmx que navegue
-    (senão o fragmento de login seria injetado dentro da página); API recebe 401."""
+    """Sem sessão. Navegação vai para /login; HTMX pede ao próprio htmx que navegue (senão o
+    fragmento de login seria injetado dentro da página); API recebe 401.
+    """
     if _e_htmx(request):
         return Response(status_code=401, headers={"HX-Redirect": "/login"})
     if _e_tela(request):
@@ -129,8 +187,9 @@ def _redirecionar_login(request: Request, exc: RedirecionarLogin) -> Response:
 
 @app.exception_handler(SemPermissao)
 def _sem_permissao(request: Request, exc: SemPermissao) -> Response:
-    """Logado, mas fora do alcance do perfil → 403 (nunca /login: quem já entrou acharia
-    que a sessão caiu e tentaria de novo para sempre)."""
+    """Logado, mas fora do alcance do perfil → 403 (nunca /login: quem já entrou acharia que a
+    sessão caiu e tentaria de novo para sempre).
+    """
     return _resposta_sem_permissao(request, exc.mensagem)
 
 
@@ -140,7 +199,6 @@ def _redirecionar(request: Request, exc: Redirecionar) -> RedirectResponse:
     return RedirectResponse(exc.destino, status_code=303)
 
 
-# Routers
 app.include_router(health.router)
 app.include_router(areas.router)
 app.include_router(docentes.router)
@@ -152,10 +210,8 @@ app.include_router(afastamentos.router)
 app.include_router(eventos.router)
 app.include_router(escala.router)
 
-# FASE 5/6 — camada de apresentação (páginas + parciais HTMX).
 app.include_router(ui_paginas.auth_router)
-# `consulta` (leitura) ANTES de `cadastros`: lá existem padrões gulosos (`/{recurso}/form`,
-# `POST /{recurso}`) que capturariam caminhos de `/ui/estagios/...` se viessem primeiro.
+# consulta antes de cadastros: lá há padrões gulosos (/{recurso}/form, POST /{recurso}).
 app.include_router(ui_consulta.router)
 app.include_router(ui_consulta.router_amplo)
 app.include_router(ui_consulta.router_livre)

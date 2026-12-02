@@ -1,0 +1,43 @@
+# ============================================================================
+#  Dependências DIRETAS de execução (o que o código importa).
+#  NÃO instale daqui: instale do `requirements.txt`, que é gerado a partir deste
+#  arquivo com versões EXATAS e hashes (Nota Técnica 02/2026 — SETIC, itens 7.3/7.5:
+#  imagem reprodutível e varredura de vulnerabilidades sobre versões conhecidas).
+#
+#  Para atualizar:  pip-compile --generate-hashes --strip-extras requirements.in
+#  Depois:          pip-audit -r requirements.txt   (zerar críticas/altas antes do chamado)
+# ============================================================================
+
+# --- API / servidor ---
+fastapi
+# uvicorn sem o extra [standard]: o extra traz watchfiles (recarga de dev) e websockets,
+# que produção não usa — menos pacote, menos superfície para a varredura.
+uvicorn
+uvloop
+httptools
+
+# --- banco de dados (SÍNCRONO) ---
+SQLAlchemy>=2.0
+alembic
+psycopg2-binary            # driver PostgreSQL (wheel pronto, sem compilar)
+
+# --- configuração / validação ---
+pydantic>=2.7
+pydantic-settings
+
+# --- frontend server-rendered ---
+jinja2
+python-multipart           # formulários HTML (POST)
+
+# --- exportação ---
+openpyxl                   # planilha .xlsx dos grupos
+reportlab                  # PDF dos grupos e do calendário do aluno
+
+# --- autenticação ---
+# bcrypt direto, sem passlib (o passlib 1.7.4 quebra com bcrypt>=5).
+bcrypt
+# PyJWT no lugar do python-jose (v3): o jose tem CVE-2024-33663/33664 e manutenção parada.
+PyJWT
+
+# --- integrações ---
+holidays                   # feriados BR + RS (biblioteca local, sem chamada de rede)

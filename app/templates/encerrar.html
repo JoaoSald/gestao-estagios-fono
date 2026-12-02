@@ -9,7 +9,7 @@
       <p class="muted" style="margin:0">Grava o histórico e zera a operação para o próximo ciclo · irreversível</p></div>
     <div style="display:flex;gap:.5rem;align-items:center">
       <button class="icon-btn" id="btn-tema" title="Alternar tema">{{ ui.icon('sun') }}</button>
-      <a class="btn btn-ghost btn-sm" href="/logout">{{ ui.icon('logout') }} Sair</a>
+      <form method="post" action="/logout" class="form-sair"><button type="submit" class="btn btn-ghost btn-sm">{{ ui.icon('logout') }} Sair</button></form>
     </div>
   </div>
 

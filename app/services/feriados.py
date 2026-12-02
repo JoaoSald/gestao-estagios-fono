@@ -1,9 +1,4 @@
-"""Importação automática de feriados (§11).
-
-Usa a biblioteca `holidays` para carregar os feriados nacionais do Brasil + os
-estaduais do Rio Grande do Sul (RS) do período do ciclo, inserindo-os como eventos
-(tipo=feriado, origem=api_feriados, bloqueia_estagio=True). É chamada ao abrir o ciclo.
-"""
+"""Importação automática de feriados (§11)."""
 from __future__ import annotations
 
 from datetime import date
@@ -25,9 +20,7 @@ def feriados_do_periodo(inicio: date, fim: date) -> list[tuple[date, str]]:
 
 
 def importar_feriados(db: Session, ciclo: Ciclo) -> int:
-    """Insere os feriados do período do ciclo como eventos. Idempotente: pula os que já
-    existem (mesmo nome + data). Devolve quantos foram criados. Não faz commit próprio
-    (deixa para quem orquestra a transação — ex.: ciclo_service.abrir)."""
+    """Insere os feriados do período do ciclo como eventos."""
     existentes = {
         (e.nome, e.data_inicio)
         for e in db.scalars(select(Evento).where(Evento.ciclo_id == ciclo.id)).all()

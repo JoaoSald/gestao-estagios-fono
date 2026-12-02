@@ -3,17 +3,19 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, model_validator
+from pydantic import Field, BaseModel, model_validator
 
 from app.models.enums import TipoAfastamento
 from app.schemas.common import ORMModel
+
+MOTIVO_MAX = 120
 
 
 class AfastamentoBase(BaseModel):
     docente_id: int | None = None
     preceptor_id: int | None = None
     tipo: TipoAfastamento = TipoAfastamento.ferias
-    motivo: str | None = None
+    motivo: str | None = Field(default=None, max_length=MOTIVO_MAX)
     data_inicio: date
     data_retorno: date
 

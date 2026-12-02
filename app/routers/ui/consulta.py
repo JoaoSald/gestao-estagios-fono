@@ -1,23 +1,4 @@
-"""Superfície de LEITURA — o que se alcança sem poder editar (FASE 6).
-
-Dois alcances, porque leitura não é um bloco só:
-  * `router`       — a ESCALA (3 abas, calendário do aluno, downloads): todo perfil;
-  * `router_amplo` — a OPERAÇÃO em leitura (painel, histórico): comissão + docente. Fala de
-    fila, pendências e egressos, que não são assunto do aluno.
-
-
-Existe como router próprio porque o gate é de rota: `paginas.py` e `escala.py` penduram
-`exigir_coordenacao` no router inteiro, e a escala (a aba de Estágios, o modal de
-encontros e os downloads) é justamente o que precisa ficar de fora desse gate. Juntar as
-duas coisas no mesmo router obrigaria a repetir permissão rota por rota — e a primeira
-rota nova esquecida vazaria a comissão inteira ou trancaria o aluno.
-
-Coordenação também passa por aqui (é a mesma tela): o que muda é `pode_editar`, que
-libera as ações no template. Aluno e docente veem a escala COMPLETA da turma, sem ações.
-
-As rotas são um espelho fino: a montagem do contexto continua em `escala.py`,
-`aluno_dados.py` e `services/exportacao.py`, para não haver duas versões da mesma tela.
-"""
+"""Superfície de LEITURA — o que se alcança sem poder editar (FASE 6)."""
 from __future__ import annotations
 
 from urllib.parse import quote
@@ -34,15 +15,12 @@ from app.routers.ui.deps import (
 )
 from app.services import common, exportacao
 
-# Escala + downloads: qualquer perfil autenticado, mas só com ciclo `em_andamento`.
 router = APIRouter(prefix="/ui", tags=["ui-consulta"],
                    dependencies=[Depends(exigir_sessao), Depends(exigir_operacao)])
 
-# Operação em leitura (painel, histórico): comissão + docente.
 router_amplo = APIRouter(prefix="/ui", tags=["ui-consulta"],
                          dependencies=[Depends(exigir_leitura_ampla), Depends(exigir_operacao)])
 
-# Fora do gate de operação (senão a espera viraria um laço de redirect).
 router_livre = APIRouter(prefix="/ui", tags=["ui-consulta"],
                          dependencies=[Depends(exigir_sessao)])
 
@@ -54,7 +32,6 @@ def _anexo(nome: str) -> str:
     return f"attachment; filename={exportacao.slug(nome)}; filename*=UTF-8''{quote(nome)}"
 
 
-# ============================ Estágios (as 3 abas) ============================
 @router.get("/estagios")
 def pagina_estagios(request: Request, vista: str = "aluno", local: str | None = None,
                     area: str | None = None, mes: str | None = None, fase: str = "todos",
@@ -84,7 +61,6 @@ def estagios_campo_cal(request: Request, local: int, mes: str | None = None,
                                       {"cal": _cal_campo(db, ciclo, campo, mes)})
 
 
-# ============================ Calendário do aluno (modal da aba "Por aluno") ============================
 @router.get("/alunos/{aluno_id:int}/encontros")
 def aluno_encontros(aluno_id: int, request: Request, db: Session = Depends(get_db)):
     from app.routers.ui.aluno_dados import montar_encontros
@@ -100,9 +76,6 @@ def aluno_encontros_cal(aluno_id: int, request: Request, mes: str | None = None,
                                       {"cal": montar_encontros(db, aluno_id, mes)["cal"]})
 
 
-# ============================ Downloads ============================
-# São a MESMA informação já visível nas 3 abas, em outro formato — por isso seguem o
-# gate da tela, e não o de escrita.
 @router.get("/estagios/grupos.xlsx")
 def exportar_grupos(db: Session = Depends(get_db)) -> Response:
     ciclo = common.exigir_ciclo_ativo(db)
@@ -135,7 +108,6 @@ def exportar_calendario_aluno_pdf(aluno_id: int, db: Session = Depends(get_db)) 
                     headers={"Content-Disposition": _anexo(nome)})
 
 
-# ============================ Operação em leitura (comissão + docente) ============================
 @router_amplo.get("/painel")
 def painel(request: Request, db: Session = Depends(get_db)):
     from app.routers.ui.painel_dados import montar_painel
@@ -155,16 +127,9 @@ def historico_detalhe(hist_id: int, request: Request, db: Session = Depends(get_
     return templates.TemplateResponse(request, "partials/historico_detalhe.html", {"h": h})
 
 
-# ============================ Espera (escala não publicada) ============================
 @router_livre.get("/aguarde")
 def aguarde(request: Request, db: Session = Depends(get_db)):
-    """"A escala ainda não foi publicada" — destino de leitura fora de `em_andamento`.
-
-    Quem tem para onde ir é mandado para lá (coordenação → bootstrap/bem-vindo; leitor com
-    ciclo já em andamento → a escala). Só quem realmente não tem nada para ver fica nesta
-    tela — o destino é calculado pela mesma função do resto do gate, então não há como as
-    duas leituras divergirem.
-    """
+    """"A escala ainda não foi publicada" — destino de leitura fora de `em_andamento`."""
     sessao = sessao_opcional(request)
     destino = destino_por_estado(db, sessao)
     if destino != "/ui/aguarde":

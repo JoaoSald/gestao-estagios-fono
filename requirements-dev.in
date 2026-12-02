@@ -1,0 +1,7 @@
+# Dependências SÓ de desenvolvimento/teste. Não entram na imagem de produção.
+#   pip-compile --generate-hashes --strip-extras requirements-dev.in
+-c requirements.txt
+pytest
+httpx                      # TestClient do FastAPI
+pip-audit                  # varredura de vulnerabilidades das dependências
+pip-tools                  # gera os requirements*.txt travados

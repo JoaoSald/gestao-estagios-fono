@@ -1,10 +1,4 @@
-"""Ajuste manual da escala (§5) — a saída do motor é uma SUGESTÃO editável.
-
-Toda operação recalcula as 4 restrições duras ANTES de aplicar. Se violaria, o sistema
-NÃO executa: devolve o motivo exato e sugere a caixa viável mais cedo (§5.3) — sem
-override. As colocações manuais nascem FIXAS (`fixado`/`travada`), então sobrevivem à
-regeração (§5; decisão §4).
-"""
+"""Ajuste manual da escala (§5) — a saída do motor é uma SUGESTÃO editável."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -139,8 +133,8 @@ def substituir(
     comp_a = mv.compromissos(aluno_a, excluir_grupo=grupo_a)
     comp_b = mv.compromissos(aluno_b, excluir_grupo=grupo_b)
     motivos: list[str] = []
-    ma = viola_restricoes(comp_a, cb, bloq_a)  # A vai para a caixa de B
-    mb = viola_restricoes(comp_b, ca, bloq_b)  # B vai para a caixa de A
+    ma = viola_restricoes(comp_a, cb, bloq_a)
+    mb = viola_restricoes(comp_b, ca, bloq_b)
     if ma:
         motivos.append(f"A: {ma}")
     if mb:

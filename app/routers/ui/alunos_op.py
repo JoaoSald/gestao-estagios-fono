@@ -41,7 +41,7 @@ def dados_matriculados(db: Session, fase: str = "todos") -> list[dict]:
             continue
         total_areas = len(al.matriculas)
         conc = em_and = aguard = soma_f = soma_t = 0
-        ch_em_and = 0.0  # item 5: horas POR ENCONTRO somadas das áreas em andamento
+        ch_em_and = 0.0
         risco = False
         for m in al.matriculas:
             est = _estado(db, m, ciclo.data_fim)
@@ -54,7 +54,6 @@ def dados_matriculados(db: Session, fase: str = "todos") -> list[dict]:
                 aguard += 1
             elif est in ("em_andamento", "em_risco"):
                 em_and += 1
-                # CH do encontro (ex.: 8:00–12:30 = 4,5h), não a carga total da área.
                 aloc = db.scalars(select(Alocacao).where(
                     Alocacao.matricula_id == m.id, Alocacao.status == StatusAlocacao.ativa)).first()
                 if aloc is not None:
@@ -74,11 +73,7 @@ def dados_matriculados(db: Session, fase: str = "todos") -> list[dict]:
 
 
 def previsao_inicio_area(db: Session, area_id: int) -> dict | None:
-    """Read-model (projeção, NÃO é a saída do motor): alocados + fila com previsão de início.
-
-    Espelha `previsaoInicioArea` do versao_2: a fila entra por prioridade à medida que os
-    alocados concluem e liberam vaga. Estimativa por slots (data de liberação + duração).
-    """
+    """Read-model (projeção, NÃO é a saída do motor): alocados + fila com previsão de início."""
     from datetime import date, timedelta
     ciclo = get_ciclo_ativo(db)
     if ciclo is None:
@@ -122,7 +117,6 @@ def previsao_inicio_area(db: Session, area_id: int) -> dict | None:
     ocupadas = sum(1 for a in ativas if _nao_concluida(a))
     vagas_livres = max(0, capacidade - ocupadas)
 
-    # slots com data de liberação: ocupado libera na conclusão prevista; livre já está livre.
     slots = []
     for l in locais:
         ocup_ativos = [a for a in ativas if a.local_id == l.id and _nao_concluida(a)]
@@ -131,7 +125,6 @@ def previsao_inicio_area(db: Session, area_id: int) -> dict | None:
         for _ in range(max(0, l.capacidade - len(ocup_ativos))):
             slots.append({"livre_em": base, "semanas": l.numero_encontros or 0, "por_conclusao": False})
 
-    # fila: matrículas em_andamento da área sem alocação ativa, por prioridade
     mats = db.scalars(select(Matricula).join(Aluno, Matricula.aluno_id == Aluno.id).where(
         Aluno.ciclo_id == ciclo.id, Matricula.area_id == area_id,
         Matricula.status == StatusMatricula.em_andamento)).all()
@@ -172,7 +165,6 @@ def dados_ofertas(db: Session) -> list[dict]:
         return []
     amap = {a.id: a for a in db.scalars(select(Area)).all()}
     from app.routers.ui.cadastros import label_area
-    # áreas com locais ativos
     locais = db.scalars(select(Local).where(Local.ciclo_id == ciclo.id, Local.ativo.is_(True))).all()
     por_area: dict[int, list[Local]] = {}
     for l in locais:
@@ -183,7 +175,6 @@ def dados_ofertas(db: Session) -> list[dict]:
         ocup = db.scalar(select(func.count()).select_from(Alocacao)
                          .join(Local, Alocacao.local_id == Local.id)
                          .where(Local.area_id == aid, Alocacao.status == StatusAlocacao.ativa)) or 0
-        # fila = matrículas em_andamento da área sem alocação ativa
         mats = db.scalars(select(Matricula).join(Aluno, Matricula.aluno_id == Aluno.id)
                           .where(Aluno.ciclo_id == ciclo.id, Matricula.area_id == aid,
                                  Matricula.status == StatusMatricula.em_andamento)).all()

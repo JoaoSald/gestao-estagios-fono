@@ -9,10 +9,8 @@ from app.models.enums import StatusMatricula
 from app.schemas.common import ORMModel
 
 
-# --- Matrícula (item do conjunto sincronizado) ---
 class MatriculaItem(BaseModel):
     area_id: int
-    # Carry-forward: uma área já feita entra como 'concluida'.
     status: StatusMatricula = StatusMatricula.em_andamento
 
 
@@ -28,7 +26,6 @@ class MatriculaOut(ORMModel):
     data_interrupcao: date | None
 
 
-# --- Aluno ---
 class AlunoCreate(BaseModel):
     nome: str = Field(min_length=1)
     matricula: str = Field(min_length=1)
@@ -58,7 +55,6 @@ class AlunoOut(ORMModel):
     prioridade: bool
 
 
-# --- Sincronização de matrículas / restrições ---
 class MatriculasSync(BaseModel):
     """Conjunto desejado de áreas do aluno (as 'marcadas' da fase dele)."""
     itens: list[MatriculaItem]
@@ -69,12 +65,11 @@ class RestricoesSync(BaseModel):
     locais_bloqueados: list[int]
 
 
-# --- Read-model de estados derivados (§6.3) ---
 class MatriculaEstado(BaseModel):
     area_id: int
     area_nome: str
     status: StatusMatricula
-    estado: str   # a_iniciar | aguardando | em_andamento | em_risco | concluida | interrompida | incompleta
+    estado: str
     data_conclusao_prevista: date | None = None
 
 

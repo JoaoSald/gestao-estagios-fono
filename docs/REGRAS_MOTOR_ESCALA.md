@@ -154,6 +154,46 @@ juntos naquela data. O passo de fatiamento recua de N para **N−1** e cada grup
 mantém seus N encontros. Sem a marcação, as ondas são disjuntas (a próxima começa
 depois). N==1 não admite passagem.
 
+### 4.1 Grupo intensivo (família de dias)
+
+Por padrão cada dia de um local é uma família de caixas própria: um local que atende
+segunda e quarta tem um grupo na segunda e **outro** na quarta. Quando a comissão marca
+o local como **grupo intensivo** (`locais.intensivo_ancora_id`), os dias passam a ser
+**um grupo só que vai a todos eles na mesma semana**:
+
+```
+Família = locais com o mesmo intensivo_ancora_id (a âncora aponta para si mesma).
+  1. datas_viaveis = UNIÃO das datas viáveis de cada dia, cada uma filtrada pelos
+     bloqueios do PRÓPRIO dia (docente, preceptor, indisponibilidade do local-dia)
+  2. Fatia essa fila única em blocos de N (passagem de grupo vale igual)
+  3. A caixa pertence à âncora (grupos.local_id / alocacoes.local_id); os outros dias
+     só emprestam datas e horários. Cada sessão grava o horário do dia em que cai.
+```
+
+- **N é do grupo inteiro**, não por dia: N=16 em segunda + quarta = 8 semanas. A carga
+  da área não muda; o grupo termina na metade do tempo e libera o local antes.
+- **Os dias podem ter horários e durações diferentes** (segunda 8h–12h, quarta
+  13h–16h). A carga real do grupo é a soma das sessões.
+- **Restrições (§3) olham cada dia**: sobreposição e intervalo comparam cada dia da
+  caixa com cada dia dos compromissos do aluno; as horas da semana são a **soma dos
+  dias** (4h + 3h = 7h no teto de 30h); a blocklist de **qualquer** dia barra a caixa.
+- **Regras da família**: mesma área, unidade e campo; dias da semana distintos;
+  **mesmo nº de encontros e mesma capacidade** (é um grupo só; editar um dia propaga
+  para os outros, junto com a passagem de grupo).
+- **Só se liga/desliga no bootstrap** (ciclo em rascunho). Com a escala rodando, mudar
+  a forma dos grupos seria redesenhar grupos em andamento.
+- **Desativar um dia** tira o dia da família (se sobrar um só, a família se desfaz; se
+  era a âncora, a âncora passa ao 1º dia restante). Em operação isso gera pendência
+  (§7.1) e o Remanejar re-data as sessões nos dias que sobraram, trocando o horário
+  junto quando a sessão muda de dia da semana.
+
+**Não é sempre melhor.** Ganha quando N não divide bem as datas de cada dia (ex.: 22
+segundas + 22 quartas, N=14: separado fecha 1 + 1 grupos; junto, 44 ÷ 14 = 3). Empata
+quando divide. E pode **piorar** o ciclo do aluno, que passa a ter dois dias do relógio
+presos e o dobro de horas na semana. Por isso o botão de ligar mostra o efeito
+**medido** (grupos e vagas do local; e, havendo matrículas, uma rodada do motor com
+quantos concluem antes → depois), no espírito de §6.5: a tela não promete pela forma.
+
 ## 5. Fase 2 — Rascunho: prioridade 100% manual (marca e arrasta)
 
 Com o molde pronto, o bootstrap entra em **fase de rascunho**. A prioridade

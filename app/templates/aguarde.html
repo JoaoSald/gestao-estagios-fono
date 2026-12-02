@@ -1,12 +1,9 @@
-{# Destino de LEITURA quando não há escala publicada (ciclo ausente ou em rascunho).
-   Existe para que aluno e docente nunca caiam no wizard de bootstrap, que é tela da
-   comissão — ver `destino_por_estado` em app/routers/ui/deps.py. #}
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% block body %}
 <div style="position:absolute;top:1.2rem;right:1.2rem;display:flex;gap:.5rem;align-items:center;z-index:5">
   {% if usuario %}<span class="dim" style="font-size:.82rem">{{ usuario.nome }} · {{ usuario.rotulo_perfil }}</span>{% endif %}
-  <a class="btn btn-ghost btn-sm" href="/logout">{{ ui.icon('logout') }} Sair</a>
+  <form method="post" action="/logout" class="form-sair"><button type="submit" class="btn btn-ghost btn-sm">{{ ui.icon('logout') }} Sair</button></form>
 </div>
 <div class="welcome"><div class="welcome-card">
   <div class="hero-logo">{{ ui.icon('calendar') }}</div>
